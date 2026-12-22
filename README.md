@@ -4,7 +4,7 @@ Native Kotlin home launcher for Android 8.0+ (`com.abrendan.webthings`). Built w
 
 ## GitHub Actions
 
-Push the extracted project contents to the repository root, including `.github/workflows/android.yml` and the Gradle wrapper. Open **Actions → Build webThings APK**. Pushes, pull requests and manual runs build the APK and run layout tests. Download the **webThings-debug** artifact from a successful run, unzip it, and install `app-debug.apk`. Debug builds use temporary signing keys: a build from another machine or runner may require uninstalling the previous build, which removes preferences. Switch back to your previous launcher first.
+Push the extracted project contents to the repository root, including `.github/workflows/android.yml` and the Gradle wrapper. Open **Actions → Build webThings APK**. Pushes to main and manual runs on main build the APK and run layout tests. Go to **Releases**, open the newest private prerelease and install `webThings-debug.apk`. Debug builds use temporary signing keys: a build from another machine or runner may require uninstalling the previous build, which removes preferences. Switch back to your previous launcher first.
 
 For a local build use JDK 17, Android SDK 35 and build tools 35.0.0: `bash gradlew :app:assembleDebug :app:testDebugUnitTest`.
 

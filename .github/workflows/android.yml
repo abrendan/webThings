@@ -1,11 +1,15 @@
 name: Build webThings APK
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   android:
+    if: github.ref == 'refs/heads/main'
     permissions:
-      contents: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'write' || 'read' }}
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -19,7 +23,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       - run: bash gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
       - name: Attach verified APK to private prerelease
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
