@@ -12,6 +12,7 @@ For a local build use JDK 17, Android SDK 35 and build tools 35.0.0: `bash gradl
 
 Open webThings, tap **webThings ▾ → Default home app**, and select webThings. To switch back, choose the previous launcher in Android Settings → Apps → Default apps → Home app.
 
+- **webThings ▾ → Icon style** switches between the original Glassworks collection and unmodified app icons. Glassworks uses handcrafted illustrations for common utilities and a glass bezel around other installed icons. The launcher arrow is a control, not an app.
 - Tap the arrow or swipe up on the wallpaper to browse apps. Swipe sideways for pages. Tap the magnifier to search.
 - Hold an app to pin it to one of four dock slots or see app info. Hold a dock shortcut to restore its default.
 - Recent cards are local shortcuts to apps opened through webThings, not live Android task screenshots. Flick up to remove a card. This does not terminate the underlying app.

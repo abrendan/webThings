@@ -112,13 +112,14 @@ class HomeActivity : Activity() {
         }
     }
     private fun options() {
-        AlertDialog.Builder(this).setTitle("webThings by abrendan").setItems(arrayOf("All apps", "Recent cards", "Change wallpaper", "Default home app", "Android settings", "Gestures")) { _,i ->
+        AlertDialog.Builder(this).setTitle("webThings by abrendan").setItems(arrayOf("All apps", "Recent cards", "Change wallpaper", "Default home app", "Android settings", "Icon style", "Gestures")) { _,i ->
             when(i) {
                 0 -> show(true)
                 1 -> show(false)
                 2 -> { prefs.edit().putBoolean("flowers",!prefs.getBoolean("flowers",false)).apply(); wallpaper() }
                 3 -> open(Intent(Settings.ACTION_HOME_SETTINGS))
                 4 -> open(Intent(Settings.ACTION_SETTINGS))
+                5 -> chooseIcons()
                 else -> AlertDialog.Builder(this).setTitle("Using webThings").setMessage("Swipe up on the wallpaper for apps. Swipe sideways for pages or recent cards. Tap a card to reopen its app, or flick it up to remove the shortcut. Hold an app to pin it. Hold a dock icon to reset it.").setPositiveButton("OK",null).show()
             }
         }.show()
@@ -157,6 +158,25 @@ class HomeActivity : Activity() {
             else { prefs.edit().putString("slot$i",app.id).apply(); drawDock() }
         }.show()
     }
+    private val glassworks = Glassworks()
+    private val themed get() = prefs.getBoolean("glassworks",true)
+
+    private fun chooseIcons() {
+        AlertDialog.Builder(this).setTitle("Icon style")
+            .setSingleChoiceItems(arrayOf("Glassworks · webThings", "Default app icons"), if(themed) 0 else 1) { dialog, index ->
+                prefs.edit().putBoolean("glassworks",index==0).apply()
+                dialog.dismiss()
+                drawDock()
+                render()
+            }.setNegativeButton("Cancel",null).show()
+    }
+
+    private fun ImageView.bindIcon(entry:Entry, size:Int, slot:Int?=null) {
+        val motif=Motif.select(themed,entry.info.activityInfo.packageName,entry.label,slot)
+        if(motif==null) setImageDrawable(entry.info.loadIcon(packageManager))
+        else setImageBitmap(glassworks.draw(motif,size.coerceIn(1,512),entry.id) { entry.info.loadIcon(packageManager) })
+    }
+
     private fun drawDock() {
         dock.removeAllViews()
         for(i in 0..4) {
@@ -169,14 +189,15 @@ class HomeActivity : Activity() {
                 frame.contentDescription="Toggle launcher"; frame.tap { show(!drawer) }
             } else {
                 val pinned = apps.find { it.id==prefs.getString("slot$i",null) }
-                val resolved = defaults[i].resolveActivity(packageManager)?.flattenToString()
-                val target = pinned ?: apps.find { it.id==resolved }
+                val resolved = defaults[i].resolveActivity(packageManager)
+                val target = pinned ?: apps.find { it.id==resolved?.flattenToString() }
+                    ?: apps.find { it.info.activityInfo.packageName==resolved?.packageName }
                 frame.contentDescription=target?.label ?: labels[i]
-                if(pinned!=null) image.setImageDrawable(pinned.info.loadIcon(packageManager))
-                else {
-                    image.setImageBitmap(dockArt(i,side))
-                }
-                frame.tap { if(target!=null) launch(target) else open(defaults[i]) }
+                if(target!=null) image.bindIcon(target,side,if(pinned==null) i else null)
+                else if(themed) image.setImageBitmap(dockArt(i,side))
+                else image.setImageDrawable(defaults[i].resolveActivityInfo(packageManager,0)?.loadIcon(packageManager)
+                    ?: packageManager.defaultActivityIcon)
+                frame.tap { if(target!=null && (pinned!=null || target.id==resolved?.flattenToString())) launch(target) else open(defaults[i]) }
                 frame.setOnLongClickListener {
                     AlertDialog.Builder(this).setTitle("Restore ${labels[i]}?").setPositiveButton("Restore") { _,_ -> prefs.edit().remove("slot$i").apply(); drawDock() }.setNegativeButton("Cancel",null).show(); true
                 }
@@ -201,7 +222,7 @@ class HomeActivity : Activity() {
             results.drop(page*sizing.capacity).take(sizing.capacity).forEach { app ->
                 val tile=row().apply {
                     orientation=LinearLayout.VERTICAL
-                    addView(ImageView(this@HomeActivity).apply { setImageDrawable(app.info.loadIcon(packageManager)) },sizing.iconSize,sizing.iconSize)
+                    addView(ImageView(this@HomeActivity).apply { bindIcon(app,sizing.iconSize) },sizing.iconSize,sizing.iconSize)
                     addView(label(app.label,13f).apply { setPadding(dp(4),dp(3),dp(4),0) },match,wrap)
                     tap { launch(app) }; setOnLongClickListener { pin(app); true }
                 }
@@ -218,7 +239,7 @@ class HomeActivity : Activity() {
                     orientation=LinearLayout.VERTICAL; background=glass(0xf6f6f8fa,0xebc5cdd4,14); elevation=dp(7).toFloat(); clipToOutline=true
                     val accent=when(i%3) { 0 -> 0xff316d28; 1 -> 0xff225773; else -> 0xff68507b }
                     addView(label(app.label,16f).apply { background=glass(accent,0xff18252d,0); setPadding(dp(6),0,dp(6),0) },match,dp(38))
-                    val icon=ImageView(this@HomeActivity).apply { setImageDrawable(app.info.loadIcon(packageManager)); scaleType=ImageView.ScaleType.FIT_CENTER; val p=dp(10);setPadding(p,p,p,p) }
+                    val icon=ImageView(this@HomeActivity).apply { bindIcon(app,dp(100)); scaleType=ImageView.ScaleType.FIT_CENTER; val p=dp(10);setPadding(p,p,p,p) }
                     addView(icon,LinearLayout.LayoutParams(min(dp(120),sizing.cardWidth),0,1f))
                     addView(label("Tap to reopen",13f).apply { setBackgroundColor(0xff283337.toInt()) },match,dp(32))
                     translationX=((i-card)*(sizing.cardWidth+dp(12))).toFloat()
