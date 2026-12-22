@@ -8,7 +8,9 @@ class LayoutTest {
         for ((w,h) in listOf(240 to 240,320 to 320,360 to 360,480 to 480,412 to 900)) {
             for (scale in 1..3) {
                 val width=w*scale
-                val height=(h-60-(if(h<420)56 else 72)-48)*scale
+                val dock=dockIconDp(w,h)
+                assertTrue(dock*5<=w)
+                val height=(h-28-20-(dock+10)-48)*scale
                 val grid=Layout(width,height,scale.toFloat())
                 assertEquals(3,grid.columns)
                 assertTrue(grid.cellWidth*grid.columns<=width)

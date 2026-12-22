@@ -1,5 +1,8 @@
 package com.abrendan.webthings
 
+import kotlin.math.roundToInt
+
+internal fun dockIconDp(w:Int,h:Int)=(minOf(w,h)*.145f).roundToInt().coerceIn(40,74)
 // Measurements are in pixels after system insets and the two fixed bars.
 class Layout(val width: Int, val height: Int, density: Float) {
     val columns = if (width < 195 * density) 2 else 3
