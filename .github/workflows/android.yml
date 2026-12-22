@@ -4,6 +4,8 @@ permissions:
   contents: read
 jobs:
   android:
+    permissions:
+      contents: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'write' || 'read' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -16,8 +18,12 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v5
       - run: bash gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
-      - uses: actions/upload-artifact@v6
-        with:
-          name: webThings-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name: Attach verified APK to private prerelease
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk webThings-debug.apk
+          gh release create "debug-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" webThings-debug.apk \
+            --target "$GITHUB_SHA" --prerelease --title "webThings debug $GITHUB_RUN_NUMBER" \
+            --notes "Native Android debug APK. Uninstall a differently signed build before installing."
