@@ -14,14 +14,14 @@ Open webThings, tap **webThings → Settings → Default home app**, and select 
 
 - **webThings → Settings → Icon style** shows previews for Glassworks, default app icons and installed packs advertising ADW, Nova, Apex, GO or LauncherPro support. Packs must supply an appfilter.xml resource or asset. Unmapped apps use their original icon. Glassworks uses handcrafted illustrations for common utilities and a glass bezel around other installed icons. The launcher arrow is a control, not an app.
 - Tap the arrow or swipe up from anywhere on the dock or wallpaper to browse apps. Swipe sideways for pages. Choose Find apps in the top-left menu to search.
-- Hold an app to pin it to one of four dock slots or see app info. Hold a dock shortcut to restore its default.
+- Hold an app, then drag it to a dock slot to replace its shortcut. Hold and release for the slot menu or app info. Drag between dock slots to swap them. Hold and release a dock shortcut to delete it without uninstalling the app. Settings → Reset dock restores the four defaults.
 - In normal mode, recent cards are local shortcuts to apps opened through webThings, not live Android task screenshots. Flick up to remove a card. This does not terminate the underlying app.
 - Open **Settings → Wallpaper** to preview Pebbles, Flowers or a photo from Android’s file picker. Home only changes webThings. Home and lock also requests Android’s lock wallpaper; device policies may block the lock change. One custom photo is stored in private app storage.
 - **Settings → Physical keyboard → Type to search** is enabled by default. Type a printable character on the home screen to filter apps and press Enter to launch the first match. No global keyboard listener is installed.
 
 Design references: the supplied Palm Pre photos and [Ars Technica’s webOS review](https://arstechnica.com/gadgets/2009/06/ars-palm-pre-review). Original wallpaper and launcher artwork. Not affiliated with Palm.
 
-## Optional Root mode — 1.3.2
+## Optional Root mode — 1.3.3
 
 On an already-rooted Android 12+ phone, choose **webThings → Settings → Root mode · Off → Request root** and approve in your superuser manager. This does not root the phone. Only grant access to builds you trust. Choose **Root mode · On** to return to normal mode; revoke the grant separately in your root manager if desired.
 

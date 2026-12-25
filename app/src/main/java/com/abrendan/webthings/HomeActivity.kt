@@ -35,6 +35,7 @@ class HomeActivity : Activity() {
     private lateinit var tray: FrameLayout
     private lateinit var pages: FrameLayout
     private lateinit var menu: TextView
+    private lateinit var dockDrag:DockDrag
     private lateinit var dock: LinearLayout
     private lateinit var counter: TextView
     private lateinit var search: EditText
@@ -128,6 +129,7 @@ class HomeActivity : Activity() {
         }
         tray.addView(handle,FrameLayout.LayoutParams(dp(48),dp(18),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         panels=LauncherPanels(this,screen)
+        dockDrag=DockDrag(screen,dock)
         setContentView(root)
         if(android.os.Build.VERSION.SDK_INT>=30) {
             window.insetsController?.apply {
@@ -214,6 +216,7 @@ class HomeActivity : Activity() {
     }
     override fun onStop() {
         foreground=false
+        dockDrag.cancel()
         if(panels.overview) panels.hide()
         if(rootEnabled && !pendingTask && !checking) root.cancel()
         tasks=emptyList()
@@ -327,7 +330,12 @@ class HomeActivity : Activity() {
                 stacked=!stacked; prefs.edit().putBoolean("stacked",stacked).apply();render()
             },
             Option("Icon style",prefs.getString("styleName",null) ?: style) {iconChoices()},
-            Option("Wallpaper",backgrounds.current) {wallpaperChoices()})
+            Option("Wallpaper",backgrounds.current) {wallpaperChoices()},
+            Option("Reset dock") {
+                panels.dockAction("Restore the four original dock shortcuts?", "Reset dock") {
+                    saveSlots(DockSlots.defaults);toast("Dock restored")
+                }
+            })
         val keyboard=Option("Type to search",if(prefs.getBoolean("typeSearch",true)) "Enabled" else "Disabled") {
             prefs.edit().putBoolean("typeSearch",!prefs.getBoolean("typeSearch",true)).apply()
         }
@@ -378,7 +386,7 @@ class HomeActivity : Activity() {
         if(all) { renderPages(); reveal(0f) } else renderCards()
         settleTray(all)
     }
-    private fun back() { if(panels.visible) panels.hide() else if(drawer) show(search.visibility==View.VISIBLE) else { card=0; render() } }
+    private fun back() { if(dockDrag.active) dockDrag.cancel() else if(panels.visible) panels.hide() else if(drawer) show(search.visibility==View.VISIBLE) else { card=0; render() } }
     @Deprecated("Legacy Android back") override fun onBackPressed() = back()
     private fun open(intent: Intent): Boolean = try { startActivity(intent); true } catch (_: ActivityNotFoundException) {
         toast("No compatible app installed"); false
@@ -392,11 +400,27 @@ class HomeActivity : Activity() {
             card=0; saveRecent(); show(false)
         } else refresh()
     }
-    private fun pin(app: Entry) {
-        AlertDialog.Builder(this).setTitle(app.label).setItems(arrayOf("Dock · left", "Dock · second", "Dock · third", "Dock · fourth", "App info")) { _,i ->
-            if(i==4) open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:${app.info.activityInfo.packageName}")))
-            else { prefs.edit().putString("slot$i",app.id).apply(); drawDock() }
-        }.show()
+    private fun slots()=DockSlots.defaults.mapIndexed { index,role -> prefs.getString("slot$index",role) ?: role }
+    private fun saveSlots(values:List<String>,changed:Int?=null){
+        val editor=prefs.edit()
+        values.forEachIndexed { index,value-> editor.putString("slot$index",value) }
+        editor.apply();drawDock()
+        if(changed!=null) dock.getChildAt(changed)?.apply {
+            scaleX=.78f; scaleY=.78f
+            animate().scaleX(1f).scaleY(1f).setDuration(210).setInterpolator(android.view.animation.OvershootInterpolator(1.3f)).start()
+        }
+    }
+    private fun place(item:String,from:Int?,to:Int){
+        saveSlots(DockSlots.drop(slots(),item,from,to),to)
+    }
+    private fun holdShortcut(icon:ImageView,item:String,from:Int?,onHold:()->Unit){
+        if(!tracking || !dock.isShown || drag!=Drag.WAIT){onHold();return}
+        tracking=false;velocity?.recycle();velocity=null;lastTap=-1000L
+        dockDrag.begin(icon,x0,y0){ dest -> if(dest==null) onHold() else place(item,from,dest) }
+    }
+    private fun pin(app:Entry){
+        panels.menu(List(4){ i->Option("Dock · ${i+1}"){place(app.id,null,i)} } +
+            Option("App info"){open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:${app.info.activityInfo.packageName}")))})
     }
     private val glassworks = Glassworks()
     private var pack:IconPack?=null
@@ -448,6 +472,8 @@ class HomeActivity : Activity() {
 
     private fun dockSize()=resources.configuration.run { dockIconDp(screenWidthDp,screenHeightDp) }
     private fun drawDock() {
+        dockDrag.cancel()
+        val values=slots()
         dock.removeAllViews()
         for(i in 0..4) {
             val frame = FrameLayout(this)
@@ -458,18 +484,33 @@ class HomeActivity : Activity() {
                 image.setImageBitmap(dockArt(4,side))
                 frame.contentDescription="Toggle launcher"; frame.tap { show(!drawer) }
             } else {
-                val pinned = apps.find { it.id==prefs.getString("slot$i",null) }
-                val resolved = defaults[i].resolveActivity(packageManager)
-                val target = pinned ?: apps.find { it.id==resolved?.flattenToString() }
-                    ?: apps.find { it.info.activityInfo.packageName==resolved?.packageName }
-                frame.contentDescription=target?.label ?: labels[i]
-                if(target!=null) image.bindIcon(target,side,if(pinned==null) i else null)
-                else if(themed) image.setImageBitmap(dockArt(i,side))
-                else image.setImageDrawable(defaults[i].resolveActivityInfo(packageManager,0)?.loadIcon(packageManager)
-                    ?: packageManager.defaultActivityIcon)
-                frame.tap { if(target!=null && (pinned!=null || target.id==resolved?.flattenToString())) launch(target) else open(defaults[i]) }
-                frame.setOnLongClickListener {
-                    AlertDialog.Builder(this).setTitle("Restore ${labels[i]}?").setPositiveButton("Restore") { _,_ -> prefs.edit().remove("slot$i").apply(); drawDock() }.setNegativeButton("Cancel",null).show(); true
+                val item=values[i]
+                val role=DockSlots.defaults.indexOf(item).takeIf {it>=0}
+                val intent=role?.let {defaults[it]}
+                val resolved=intent?.resolveActivity(packageManager)
+                val target=if(role==null) apps.find {it.id==item} else apps.find {it.id==resolved?.flattenToString()}
+                    ?: apps.find {it.info.activityInfo.packageName==resolved?.packageName}
+                if(role==null && target==null){
+                    frame.contentDescription="Empty dock slot ${i+1}"
+                    frame.tap { show(true);toast("Hold an app and drag it here") }
+                } else {
+                    val name=target?.label ?: labels[requireNotNull(role)]
+                    frame.contentDescription=name
+                    if(target!=null) image.bindIcon(target,side,role)
+                    else if(themed) image.setImageBitmap(dockArt(requireNotNull(role),side))
+                    else image.setImageDrawable(intent?.resolveActivityInfo(packageManager,0)?.loadIcon(packageManager)
+                        ?: packageManager.defaultActivityIcon)
+                    frame.tap {
+                        if(target!=null && (role==null || target.id==resolved?.flattenToString())) launch(target)
+                        else if(intent!=null) open(intent)
+                    }
+                    frame.setOnLongClickListener {
+                        holdShortcut(image,item,i){
+                            panels.dockAction("Remove $name from the dock?", "Delete") {
+                                saveSlots(slots().toMutableList().apply { this[i]=DockSlots.EMPTY })
+                            }
+                        };true
+                    }
                 }
             }
             dock.addView(frame,LinearLayout.LayoutParams(0,match,1f))
@@ -504,7 +545,8 @@ class HomeActivity : Activity() {
                     orientation=LinearLayout.VERTICAL
                     addView(ImageView(this@HomeActivity).apply { bindIcon(app,sizing.iconSize) },sizing.iconSize,sizing.iconSize)
                     addView(label(app.label,13f).apply { setPadding(dp(4),dp(5),dp(4),0); setShadowLayer(0f,0f,0f,Color.TRANSPARENT) },match,wrap)
-                    tap { launch(app) }; setOnLongClickListener { pin(app); true }
+                    tap { launch(app) }
+                    setOnLongClickListener { holdShortcut(getChildAt(0) as ImageView,app.id,null){pin(app)};true }
                 }
                 grid.addView(tile,GridLayout.LayoutParams().apply { width=sizing.cellWidth; height=sizing.cellHeight })
             }
@@ -656,6 +698,16 @@ class HomeActivity : Activity() {
     private var drag=Drag.WAIT
     private var velocity:VelocityTracker?=null
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if(dockDrag.active){
+            if(event.actionMasked==MotionEvent.ACTION_DOWN) dockDrag.cancel()
+            else {
+                if(event.actionMasked!=MotionEvent.ACTION_MOVE || event.pointerCount>1){
+                    val cancel=MotionEvent.obtain(event);cancel.action=MotionEvent.ACTION_CANCEL
+                    super.dispatchTouchEvent(cancel);cancel.recycle()
+                }
+                dockDrag.handle(event);return true
+            }
+        }
         if(panels.visible) return super.dispatchTouchEvent(event)
         val x=event.rawX; val y=event.rawY
         if(event.actionMasked==MotionEvent.ACTION_DOWN) {

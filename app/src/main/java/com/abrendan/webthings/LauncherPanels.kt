@@ -41,6 +41,20 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
     private fun begin(shade:Long){
         hide(); layer.visibility=View.VISIBLE; layer.setBackgroundColor(shade.toInt()); layer.setOnClickListener { hide() }
     }
+    fun dockAction(prompt:String,caption:String,confirm:()->Unit){
+        begin(0x63000000)
+        val sheet=column().apply {
+            background=surface(0xff58636b,0xff161b20,16)
+            setPadding(dp(12),dp(10),dp(12),dp(12))
+            addView(text(prompt,16,true).apply {gravity=Gravity.CENTER; maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END},fill,wrap)
+            spaced(button(caption){hide();confirm()}.apply {background=surface(0xffed6156,0xff94241c,10)})
+            spaced(button("Cancel"){hide()})
+        }
+        val scroll=ScrollView(host).apply {addView(sheet,fill,wrap)}
+        layer.addView(scroll,FrameLayout.LayoutParams(minOf(screen.width-dp(16),dp(360)),wrap,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {bottomMargin=dp(8)})
+        scroll.translationY=dp(100).toFloat();scroll.alpha=0f
+        scroll.animate().translationY(0f).alpha(1f).setDuration(200).start()
+    }
     fun menu(items:List<Option>){
         begin(0x44000000)
         val list=column()
@@ -100,7 +114,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
                 content.addView(status,fill,wrap)
             }
         }
-        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold an app to pin it; hold a dock shortcut to reset it.\n\nwebThings 1.3.2 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
+        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold and drag an app to pin it or swap dock slots. Hold and release a dock shortcut to delete it.\n\nwebThings 1.3.3 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
     }
     private fun button(caption:String,green:Boolean=false,click:()->Unit)=text(caption,15,true).apply {
         gravity=Gravity.CENTER; minimumHeight=dp(45)
