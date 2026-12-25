@@ -100,7 +100,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
                 content.addView(status,fill,wrap)
             }
         }
-        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold an app to pin it; hold a dock shortcut to reset it.\n\nwebThings 1.3.1 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
+        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold an app to pin it; hold a dock shortcut to reset it.\n\nwebThings 1.3.2 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
     }
     private fun button(caption:String,green:Boolean=false,click:()->Unit)=text(caption,15,true).apply {
         gravity=Gravity.CENTER; minimumHeight=dp(45)

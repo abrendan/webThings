@@ -120,7 +120,7 @@ class HomeActivity : Activity() {
         counter = label("",11f).apply { setPadding(0,0,dp(14),0); tap { move(if(page==maxPage) -page else 1) } }
         tray.addView(counter,FrameLayout.LayoutParams(wrap,dp(22),Gravity.BOTTOM or Gravity.END))
         dock = row().apply {
-            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xdd1f2429.toInt(),0xc43b4143.toInt(),0xb93d4242.toInt()))
+            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0x80384047.toInt(),0x654f595e.toInt(),0x75424b50.toInt()))
         }
         body.addView(dock,match,dp(dockSize()+10))
         val handle=label("▼",11f).apply {

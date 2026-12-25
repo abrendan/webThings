@@ -21,7 +21,7 @@ Open webThings, tap **webThings → Settings → Default home app**, and select 
 
 Design references: the supplied Palm Pre photos and [Ars Technica’s webOS review](https://arstechnica.com/gadgets/2009/06/ars-palm-pre-review). Original wallpaper and launcher artwork. Not affiliated with Palm.
 
-## Optional Root mode — 1.3.1
+## Optional Root mode — 1.3.2
 
 On an already-rooted Android 12+ phone, choose **webThings → Settings → Root mode · Off → Request root** and approve in your superuser manager. This does not root the phone. Only grant access to builds you trust. Choose **Root mode · On** to return to normal mode; revoke the grant separately in your root manager if desired.
 
