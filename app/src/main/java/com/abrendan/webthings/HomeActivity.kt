@@ -113,14 +113,14 @@ class HomeActivity : Activity() {
         stage.addView(quickSearch,FrameLayout.LayoutParams(match,dp(37),Gravity.TOP).apply { setMargins(dp(12),dp(8),dp(12),0) })
         tray=FrameLayout(this).apply {
             visibility=View.GONE; isClickable=true
-            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xc3b7c3c6.toInt(),0xc4737b7c.toInt(),0xd0343a40.toInt()))
+            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xd2adb9ba.toInt(),0xc07e8482.toInt(),0xce373b40.toInt()))
         }
         stage.addView(tray,match,match)
         pages=FrameLayout(this); tray.addView(pages,FrameLayout.LayoutParams(match,match).apply { bottomMargin=dp(20) })
         counter = label("",11f).apply { setPadding(0,0,dp(14),0); tap { move(if(page==maxPage) -page else 1) } }
         tray.addView(counter,FrameLayout.LayoutParams(wrap,dp(22),Gravity.BOTTOM or Gravity.END))
         dock = row().apply {
-            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xbd0e1015.toInt(),0xb63b4142.toInt(),0xab2f3333.toInt()))
+            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xdd1f2429.toInt(),0xc43b4143.toInt(),0xb93d4242.toInt()))
         }
         body.addView(dock,match,dp(dockSize()+10))
         val handle=label("▼",11f).apply {
@@ -138,7 +138,65 @@ class HomeActivity : Activity() {
         if (android.os.Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(0) { back() }
         drawDock()
     }
-    private fun wallpaper() { wall.setImageResource(if(prefs.getBoolean("flowers",false)) R.drawable.bloom else R.drawable.stones) }
+    private val backgrounds by lazy { WallpaperStore(this) }
+    private var savingWallpaper=false
+    private fun wallpaper(){
+        wall.setImageResource(if(backgrounds.current=="Flowers") R.drawable.bloom else R.drawable.stones)
+        if(backgrounds.current=="Photo") loader.execute {
+            val saved=backgrounds.custom()
+            runOnUiThread { if(!isDestroyed && backgrounds.current=="Photo" && saved!=null) wall.setImageBitmap(saved) }
+        }
+    }
+    private fun wallpaperChoices(){
+        loader.execute {
+            val choices=mutableListOf("Pebbles" to backgrounds.picture("Pebbles"),"Flowers" to backgrounds.picture("Flowers"))
+            backgrounds.custom()?.let {choices.add("Photo" to it)}
+            runOnUiThread {
+                if(!isDestroyed && panels.visible) panels.wallpapers(choices,backgrounds.current,{
+                    try {startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),131)}
+                    catch(_:ActivityNotFoundException){toast("No photo picker available")}
+                },::previewWallpaper)
+            }
+        }
+    }
+    @Deprecated("Framework photo picker callback")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode!=131 || resultCode!=RESULT_OK) return
+        val uri=data?.data ?: return
+        loader.execute {
+            val image=runCatching {backgrounds.decode(uri)}.getOrNull()
+            runOnUiThread {
+                if(!isDestroyed) {
+                    if(image==null) toast("Couldn’t open this image. Choose another photo.")
+                    else previewWallpaper("Photo",image)
+                }
+            }
+        }
+    }
+    private fun previewWallpaper(name:String,image:android.graphics.Bitmap){
+        panels.previewWallpaper(image){lock ->
+            if(!savingWallpaper){
+                savingWallpaper=true
+                loader.execute {
+                    val saved=runCatching {backgrounds.save(name,image)}.isSuccess
+                    val lockedToo=lock && saved && runCatching {backgrounds.lock(image)}.getOrDefault(false)
+                    runOnUiThread {
+                        savingWallpaper=false
+                        if(!isDestroyed){
+                            if(saved){wall.setImageBitmap(image); panels.hide()}
+                            toast(when {
+                                !saved -> "Couldn’t save the wallpaper"
+                                lockedToo -> "Home and lock screens updated"
+                                lock -> "Home updated. Android couldn’t set the lock screen."
+                                else -> "Home wallpaper updated"
+                            })
+                        }
+                    }
+                }
+            }
+        }
+    }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); panels.hide(); card=0; show(false) }
     private val root by lazy { RootCards(applicationInfo.sourceDir) }
     private var rootEnabled=false
@@ -230,12 +288,21 @@ class HomeActivity : Activity() {
     private fun refresh() {
         val serial = ++generation
         loader.execute {
+            val savedStyle=style
+            val restored=if(savedStyle !in listOf("Glassworks","Default")) runCatching {IconPack.load(packageManager,savedStyle)}.getOrNull() else null
             val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             val entries = packageManager.queryIntentActivities(query,0).filter { it.activityInfo.packageName != packageName }.map {
                 Entry(ComponentName(it.activityInfo.packageName,it.activityInfo.name).flattenToString(),it.loadLabel(packageManager).toString(),it)
             }.distinctBy { it.id }.sortedBy { it.label.lowercase() }
             runOnUiThread {
                 if (isDestroyed || generation!=serial) return@runOnUiThread
+                if(savedStyle==style){
+                    pack=restored
+                    if(restored==null && savedStyle !in listOf("Glassworks","Default")) {
+                        prefs.edit().putString("style","Default").remove("styleName").apply()
+                        toast("Icon pack unavailable. Using default icons.")
+                    }
+                }
                 apps=entries; loaded=true; recents.retainAll(entries.map { it.id }.toSet()); drawDock(); render()
             }
         }
@@ -259,17 +326,16 @@ class HomeActivity : Activity() {
             Option("Card style",if(stacked) "Stacked" else "Classic") {
                 stacked=!stacked; prefs.edit().putBoolean("stacked",stacked).apply();render()
             },
-            Option("Icon style",if(themed) "Glassworks" else "Default") {
-                prefs.edit().putBoolean("glassworks",!themed).apply();drawDock();render()
-            },
-            Option("Wallpaper",if(prefs.getBoolean("flowers",false)) "Flowers" else "Pebbles") {
-                prefs.edit().putBoolean("flowers",!prefs.getBoolean("flowers",false)).apply(); wallpaper()
-            })
+            Option("Icon style",prefs.getString("styleName",null) ?: style) {iconChoices()},
+            Option("Wallpaper",backgrounds.current) {wallpaperChoices()})
+        val keyboard=Option("Type to search",if(prefs.getBoolean("typeSearch",true)) "Enabled" else "Disabled") {
+            prefs.edit().putBoolean("typeSearch",!prefs.getBoolean("typeSearch",true)).apply()
+        }
         val multitasking=mutableListOf(Option("Root mode",if(checking) "Cancel" else if(rootEnabled) "On" else "Off") { panels.hide();rootMenu() })
         if(rootEnabled) multitasking.add(Option("Refresh previews") {
             if(!pendingTask){ panels.updateStatus("Reading snapshots…"); readTasks() }
         })
-        panels.settings(listOf("Appearance" to appearance,"Multitasking" to multitasking,"System" to listOf(
+        panels.settings(listOf("Appearance" to appearance,"Physical keyboard" to listOf(keyboard),"Multitasking" to multitasking,"System" to listOf(
             Option("Default home app") { open(Intent(Settings.ACTION_HOME_SETTINGS)) },
             Option("Android settings") { open(Intent(Settings.ACTION_SETTINGS)) }
         )),previewSummary())
@@ -333,9 +399,48 @@ class HomeActivity : Activity() {
         }.show()
     }
     private val glassworks = Glassworks()
-    private val themed get() = prefs.getBoolean("glassworks",true)
-
+    private var pack:IconPack?=null
+    private val style get()=prefs.getString("style",null) ?: if(prefs.getBoolean("glassworks",true)) "Glassworks" else "Default"
+    private val themed get()=style=="Glassworks"
+    private fun iconChoices(){
+        loader.execute {
+            val installed=IconPack.find(packageManager)
+            runOnUiThread {
+                if(isDestroyed || !panels.visible) return@runOnUiThread
+                val classic=(0..3).map {slot->ImageView(this).apply {setImageBitmap(dockArt(slot,dp(48)))}}
+                val original=apps.take(4).map {entry->ImageView(this).apply {setImageDrawable(entry.info.loadIcon(packageManager))}}
+                panels.iconStyles(style,listOf("Glassworks" to classic,"Default" to original),installed) {id->
+                    val custom=id!="Glassworks" && id!="Default"
+                    if(custom) toast("Reading icon pack…")
+                    loader.execute {
+                        val chosen=if(custom) runCatching {IconPack.load(packageManager,id)}.getOrNull() else null
+                        runOnUiThread applyPack@{
+                            if(isDestroyed) return@applyPack
+                            if(custom && chosen==null){toast("This pack has no readable appfilter icon map");return@applyPack}
+                            pack=chosen
+                            prefs.edit().putString("style",id).putString("styleName",installed.find {it.id==id}?.label ?: id).apply()
+                            panels.hide();drawDock();render()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0 && !event.isCtrlPressed && !event.isMetaPressed &&
+            !event.isAltPressed && event.isFromSource(InputDevice.SOURCE_KEYBOARD) && event.device?.isVirtual==false &&
+            prefs.getBoolean("typeSearch",true) && !panels.visible && !search.isShown && !locked){
+            val code=event.unicodeChar
+            if(code>0 && Character.isValidCodePoint(code) && !Character.isISOControl(code) && !Character.isWhitespace(code)){
+                show(true); dock.visibility=View.GONE; search.visibility=View.VISIBLE; search.requestFocus()
+                search.setText(String(Character.toChars(code))); search.setSelection(search.length())
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
     private fun ImageView.bindIcon(entry:Entry, size:Int, slot:Int?=null) {
+        pack?.icon(entry.id)?.let {setImageDrawable(it);return}
         val motif=Motif.select(themed,entry.info.activityInfo.packageName,entry.label,slot)
         if(motif==null) setImageDrawable(entry.info.loadIcon(packageManager))
         else setImageBitmap(glassworks.draw(motif,size.coerceIn(1,512),entry.id) { entry.info.loadIcon(packageManager) })
@@ -398,7 +503,7 @@ class HomeActivity : Activity() {
                 val tile=row().apply {
                     orientation=LinearLayout.VERTICAL
                     addView(ImageView(this@HomeActivity).apply { bindIcon(app,sizing.iconSize) },sizing.iconSize,sizing.iconSize)
-                    addView(label(app.label,13f).apply { setPadding(dp(4),dp(3),dp(4),0) },match,wrap)
+                    addView(label(app.label,13f).apply { setPadding(dp(4),dp(5),dp(4),0); setShadowLayer(0f,0f,0f,Color.TRANSPARENT) },match,wrap)
                     tap { launch(app) }; setOnLongClickListener { pin(app); true }
                 }
                 grid.addView(tile,GridLayout.LayoutParams().apply { width=sizing.cellWidth; height=sizing.cellHeight })
@@ -481,7 +586,6 @@ class HomeActivity : Activity() {
         tray.alpha=.48f+.52f*value
         wall.scaleX=1f+.035f*value;wall.scaleY=wall.scaleX
         quickSearch.alpha=1f-value
-        dock.getChildAt(4)?.rotation=180f*value
         deck.scaleX=1-.16f*value; deck.scaleY=deck.scaleX; deck.alpha=1-.65f*value
     }
     private fun settleTray(open:Boolean){

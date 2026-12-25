@@ -49,7 +49,6 @@ private class Illustration(size:Int) {
         ink("202b38"); disc(50,50,46); chrome(); disc(50,49,44); ink("1c2734"); disc(50,49,40)
     }
     fun paint(kind:Motif, original:()->Drawable):Bitmap {
-        for(i in 0..4) { ink("23000000"); c.drawOval(5f+i*4,82f+i,95f-i*4,99f-i,p) }
         when(kind) {
             Motif.CAMERA -> {
                 ink("232934"); box(13,16,19,10); box(4,23,92,61,10)

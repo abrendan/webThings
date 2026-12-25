@@ -26,44 +26,51 @@ object TaskReader {
     }
 
     // Use Android's existing Recents buffers only. Never request screen capture.
-    private val snapshotMethod by lazy {
-        api.methods.firstOrNull { it.name=="getTaskSnapshot" && it.parameterTypes.toList() in listOf(
-            listOf(integer, java.lang.Boolean.TYPE), listOf(integer, java.lang.Boolean.TYPE, java.lang.Boolean.TYPE)) }
-    }
+    private val snapshots by lazy {SnapshotApi(api,requireNotNull(service))}
     private fun preview(id:Int, low:Boolean):PreviewFrame {
-        val method=snapshotMethod ?: return PreviewFrame("Unsupported Android API")
-        val snapshot=(if(method.parameterCount==2) method.invoke(service,id,low)
-            else method.invoke(service,id,low,false)) ?: return PreviewFrame("No snapshot")
+        val snapshot=snapshots.read(id,low) ?: return PreviewFrame("No snapshot")
         fun get(name:String)=snapshot.javaClass.getMethod(name).invoke(snapshot)
+        if(snapshot.javaClass.methods.any {it.name=="wrapToBitmap" && it.parameterCount==0} &&
+            snapshot.javaClass.methods.any {it.name=="closeBuffer" && it.parameterCount==0}) {
+            return modernSnapshot(snapshot) { encode(it as Bitmap) }
+                ?: PreviewFrame(if(get("isRealSnapshot")==true) "Missing bitmap" else "Private or placeholder")
+        }
         val buffer=get("getHardwareBuffer") as? HardwareBuffer ?: return PreviewFrame("Missing buffer")
         buffer.use {
             if(get("isRealSnapshot")!=true || (buffer.usage and HardwareBuffer.USAGE_PROTECTED_CONTENT)!=0L) return PreviewFrame("Private or placeholder")
             val space=runCatching {get("getColorSpace") as? ColorSpace}.getOrNull()
             val hardware=runCatching { Bitmap.wrapHardwareBuffer(buffer,space) }.getOrNull()
                 ?: Bitmap.wrapHardwareBuffer(buffer,null) ?: return PreviewFrame("Unsupported buffer")
-            // Scaling a HARDWARE bitmap can create another GPU bitmap. Read it back once
-            // before any resize or JPEG encoding, especially in a headless app_process.
-            val pixels=try { hardware.copy(Bitmap.Config.ARGB_8888,false) } finally { hardware.recycle() }
-                ?: return PreviewFrame("Buffer read failed")
-            try {
-                val scale=minOf(1f,600f/maxOf(pixels.width,pixels.height))
-                val image=Bitmap.createScaledBitmap(pixels,(pixels.width*scale).toInt().coerceAtLeast(1),(pixels.height*scale).toInt().coerceAtLeast(1),true)
-                try {
-                    val bytes=ByteArrayOutputStream()
-                    if(!image.compress(Bitmap.CompressFormat.JPEG,88,bytes) || bytes.size()==0) return PreviewFrame("Encoding failed")
-                    return PreviewFrame("Ready",bytes.toByteArray())
-                } finally { if(image!==pixels) image.recycle() }
-            } finally { pixels.recycle() }
+            return encode(hardware)
         }
+    }
+    private fun encode(hardware:Bitmap):PreviewFrame {
+        // Scaling a HARDWARE bitmap can create another GPU bitmap. Read it back once
+        // before any resize or JPEG encoding, especially in a headless app_process.
+        val pixels=try { hardware.copy(Bitmap.Config.ARGB_8888,false) } finally { hardware.recycle() }
+            ?: return PreviewFrame("Buffer read failed")
+        try {
+            val scale=minOf(1f,600f/maxOf(pixels.width,pixels.height))
+            val image=Bitmap.createScaledBitmap(pixels,(pixels.width*scale).toInt().coerceAtLeast(1),(pixels.height*scale).toInt().coerceAtLeast(1),true)
+            try {
+                val bytes=ByteArrayOutputStream()
+                if(!image.compress(Bitmap.CompressFormat.JPEG,88,bytes) || bytes.size()==0) return PreviewFrame("Encoding failed")
+                return PreviewFrame("Ready",bytes.toByteArray())
+            } finally { if(image!==pixels) image.recycle() }
+        } finally { pixels.recycle() }
     }
     private fun loadPreview(id:Int):PreviewFrame {
         var result=PreviewFrame("No snapshot")
         for(low in listOf(false,true)) {
             val frame=try { preview(id,low) } catch(e:Exception) {
                 val cause=e.cause ?: e
-                PreviewFrame(if(cause is SecurityException) "Access denied" else cause.javaClass.simpleName)
-            } catch(_:LinkageError) { PreviewFrame("Unsupported Android API") }
-            if(frame.bytes.isNotEmpty() || frame.reason in listOf("Private or placeholder","Access denied","Unsupported Android API")) return frame
+                PreviewFrame(when(cause){
+                    is SecurityException -> "Access denied"
+                    is NoSuchMethodException -> "Missing ${cause.message?.substringBefore('(')?.substringAfterLast('.')?.take(35)} (SDK ${android.os.Build.VERSION.SDK_INT})"
+                    else -> cause.javaClass.simpleName
+                })
+            } catch(e:LinkageError) { PreviewFrame("${e.javaClass.simpleName} (SDK ${android.os.Build.VERSION.SDK_INT})") }
+            if(frame.bytes.isNotEmpty() || frame.reason in listOf("Private or placeholder","Access denied")) return frame
             if(frame.reason!="No snapshot" || !low) result=frame
         }
         return result

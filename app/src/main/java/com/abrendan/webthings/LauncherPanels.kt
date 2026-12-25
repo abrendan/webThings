@@ -90,7 +90,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
                 }
                 line.addView(value,wrap,wrap)
                 line.action { item.select(); val next=when(value.text.toString()){
-                    "Classic"->"Stacked"; "Stacked"->"Classic"; "Glassworks"->"Default"; "Default"->"Glassworks"; "Pebbles"->"Flowers"; "Flowers"->"Pebbles"; else->null }
+                    "Classic"->"Stacked"; "Stacked"->"Classic"; "Enabled"->"Disabled"; "Disabled"->"Enabled"; else->null }
                     if(next!=null) value.text=next
                 }
                 group.addView(line,fill,wrap)
@@ -100,7 +100,69 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
                 content.addView(status,fill,wrap)
             }
         }
-        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold an app to pin it; hold a dock shortcut to reset it.\n\nwebThings 1.3.0 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
+        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold an app to pin it; hold a dock shortcut to reset it.\n\nwebThings 1.3.1 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
+    }
+    private fun button(caption:String,green:Boolean=false,click:()->Unit)=text(caption,15,true).apply {
+        gravity=Gravity.CENTER; minimumHeight=dp(45)
+        background=if(green) surface(0xff9bc75f,0xff396819,10) else surface(0xff78858d,0xff303a42,10)
+        action(click)
+    }
+    private fun LinearLayout.spaced(view:View,height:Int=wrap){
+        addView(view,LinearLayout.LayoutParams(fill,height).apply { topMargin=dp(9) })
+    }
+    fun wallpapers(choices:List<Pair<String,Bitmap>>,current:String,browse:()->Unit,select:(String,Bitmap)->Unit){
+        val content=page("Wallpaper",false)
+        val strip=LinearLayout(host)
+        for((name,bitmap) in choices){
+            val cell=FrameLayout(host).apply {
+                background=surface(0xffc0c4c6,0xff555f67,13);clipToOutline=true
+                addView(ImageView(host).apply { setImageBitmap(bitmap);scaleType=ImageView.ScaleType.CENTER_CROP },fill,fill)
+                addView(text(name,14,true).apply {
+                    gravity=Gravity.CENTER
+                    background=if(current==name) surface(0xde86b64a,0xf0356319,0) else surface(0x8c26333c,0xec141e26,0)
+                },FrameLayout.LayoutParams(fill,dp(34),Gravity.BOTTOM))
+                contentDescription=if(current==name) "$name, selected" else name
+                action {select(name,bitmap)}
+            }
+            strip.addView(cell,LinearLayout.LayoutParams(0,fill,1f).apply {setMargins(dp(3),0,dp(3),0)})
+        }
+        content.spaced(strip,(screen.height/2).coerceIn(dp(106),dp(246)))
+        content.spaced(button("Choose a photo…",true,browse))
+        content.spaced(text("Tap a wallpaper to preview it and choose where to apply it.",13).apply {typeface=Typeface.DEFAULT})
+    }
+    fun previewWallpaper(bitmap:Bitmap,apply:(Boolean)->Unit){
+        val content=page("Preview",false)
+        val preview=ImageView(host).apply {
+            setImageBitmap(bitmap); scaleType=ImageView.ScaleType.CENTER_CROP
+            background=surface(0xff212729,0xff485661,14); clipToOutline=true
+        }
+        val w=(screen.width-dp(34)).coerceAtLeast(1)
+        val h=(screen.height-dp(188)).coerceAtLeast(dp(110))
+        val scale=minOf(w.toFloat()/screen.width,h.toFloat()/screen.height)
+        content.addView(preview,LinearLayout.LayoutParams((screen.width*scale).toInt(),(screen.height*scale).toInt()).apply {gravity=Gravity.CENTER_HORIZONTAL; topMargin=dp(6)})
+        content.spaced(button("Set home screen",true){apply(false)})
+        content.spaced(button("Set home and lock screens"){apply(true)})
+    }
+    fun iconStyles(current:String,styles:List<Pair<String,List<ImageView>>>,installed:List<PackInfo>,select:(String)->Unit){
+        val content=page("Icon style",false)
+        fun choice(id:String,name:String,images:List<ImageView>){
+            val selected=current==id
+            val block=column().apply {
+                background=if(selected) surface(0xfffbfff4,0xffdfedce) else surface(0xffffffff,0xffe7e9e9)
+                clipToOutline=true
+                addView(text(if(selected) "$name   ✓" else name,16).apply {
+                    gravity=Gravity.CENTER; setPadding(dp(8),dp(8),dp(8),dp(6)); if(selected) setTextColor(0xff3c7127.toInt())
+                },fill,wrap)
+                val sample=LinearLayout(host).apply { gravity=Gravity.CENTER; background=surface(0xff758185,0xff3b434b,0) }
+                for(image in images) sample.addView(image,LinearLayout.LayoutParams(0,dp(48),1f).apply{setMargins(dp(3),dp(6),dp(3),dp(6))})
+                addView(sample,fill,wrap); action {select(id)}
+            }
+            content.spaced(block)
+        }
+        for((name,icons) in styles) choice(name,name,icons)
+        content.spaced(text("Installed icon packs",14))
+        for(pack in installed) choice(pack.id,pack.label,listOf(ImageView(host).apply {setImageDrawable(pack.logo)}))
+        content.spaced(text(if(installed.isEmpty()) "No compatible icon packs found. Install an ADW or Nova-style pack and reopen this page." else "Apps not included in a pack keep their default icons.",13).apply{typeface=Typeface.DEFAULT})
     }
     fun showPreview(index:Int,bitmap:Bitmap){
         layer.findViewWithTag<ImageView>("tile$index")?.apply {setImageBitmap(bitmap);scaleType=ImageView.ScaleType.CENTER_CROP}

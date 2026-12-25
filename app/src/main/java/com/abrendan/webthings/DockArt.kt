@@ -15,7 +15,6 @@ internal fun dockArt(slot: Int, pixels: Int): Bitmap {
     }
     fun rect(x:Int,y:Int,r:Int,b:Int,radius:Float=5f) = canvas.drawRoundRect(x.toFloat(),y.toFloat(),r.toFloat(),b.toFloat(),radius,radius,paint)
     fun line(x:Int,y:Int,r:Int,b:Int,w:Float=3f) { paint.strokeWidth=w; canvas.drawLine(x.toFloat(),y.toFloat(),r.toFloat(),b.toFloat(),paint) }
-    color("#77000000"); canvas.drawOval(8f,83f,92f,97f,paint)
     when(slot) {
         0 -> {
             gloss("#d4eece","#071c0c"); canvas.drawCircle(50f,50f,47f,paint)
