@@ -8,7 +8,7 @@ import java.io.*
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-internal data class RootCard(val key:TaskKey, val image:Bitmap?=null)
+internal data class RootCard(val key:TaskKey, val image:Bitmap?=null, val status:String="Loading")
 
 /** All preview bytes travel by private pipes, never shared storage. */
 internal class RootCards(apk:String) {
@@ -50,10 +50,11 @@ internal class RootCards(apk:String) {
                                 emit()
                                 for(i in cards.indices){
                                     if(ticket!=serial) break
-                                    val size=input.readInt(); check(size in 0..1048576)
-                                    if(size==0) continue
-                                    val bytes=ByteArray(size); input.readFully(bytes)
-                                    cards[i]=cards[i].copy(image=BitmapFactory.decodeByteArray(bytes,0,size))
+                                    val frame=PreviewFrame.read(input)
+                                    val bytes=frame.bytes
+                                    val image=if(bytes.isEmpty()) null else BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+                                    val reason=if(image==null && bytes.isNotEmpty()) "Decode failed" else frame.reason
+                                    cards[i]=cards[i].copy(image=image,status=reason)
                                     if(i<3) emit()
                                 }
                                 emit()

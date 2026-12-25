@@ -26,6 +26,9 @@ class HomeActivity : Activity() {
     private fun dp(n: Int) = (density * n).roundToInt()
     private val match = ViewGroup.LayoutParams.MATCH_PARENT
     private val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+    private lateinit var panels:LauncherPanels
+    private lateinit var quickSearch:TextView
+    private var stacked=false
     private lateinit var wall: ImageView
     private lateinit var stage: FrameLayout
     private lateinit var deck: FrameLayout
@@ -61,6 +64,7 @@ class HomeActivity : Activity() {
     }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        stacked=prefs.getBoolean("stacked",false)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val shell = row().apply { orientation = LinearLayout.VERTICAL }
         root.addView(shell,match,match)
@@ -71,7 +75,7 @@ class HomeActivity : Activity() {
                 max(i.systemWindowInsetRight,cut?.safeInsetRight?:0),bottom); i
         }
         val bar = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        menu = label("webThings",14f).apply { setPadding(dp(9),0,dp(9),0); tap { options() } }
+        menu = label("webThings ▾",14f).apply { background=glass(0xff424446,0xff080809,10); setPadding(dp(9),0,dp(9),0); tap { options() } }
         bar.addView(menu,FrameLayout.LayoutParams(wrap,match,Gravity.START))
         val clock = TextClock(this).apply { gravity = Gravity.CENTER; textSize=15f; typeface=Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); format12Hour="h:mm"; format24Hour="HH:mm" }
         bar.addView(clock, FrameLayout.LayoutParams(wrap,match,Gravity.CENTER))
@@ -100,18 +104,30 @@ class HomeActivity : Activity() {
         stage = FrameLayout(this).apply { addOnLayoutChangeListener { _,l,t,r,b,ol,ot,or,ob -> if (r-l!=or-ol || b-t!=ob-ot) render() } }
         body.addView(stage,LinearLayout.LayoutParams(match,0,1f))
         deck=FrameLayout(this); stage.addView(deck,match,match)
+        quickSearch=label("Just type…",15f).apply {
+            typeface=Typeface.create(Typeface.DEFAULT,Typeface.ITALIC); gravity=Gravity.CENTER_VERTICAL
+            setPadding(dp(15),0,dp(10),0); background=glass(0x956b747c,0x6039434a,14)
+            setCompoundDrawablesWithIntrinsicBounds(0,0,android.R.drawable.ic_menu_search,0)
+            tap { toggleSearch() }; visibility=View.GONE
+        }
+        stage.addView(quickSearch,FrameLayout.LayoutParams(match,dp(37),Gravity.TOP).apply { setMargins(dp(12),dp(8),dp(12),0) })
         tray=FrameLayout(this).apply {
             visibility=View.GONE; isClickable=true
-            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xcaa6caed.toInt(),0xcf49678d.toInt(),0xda1c314d.toInt()))
+            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xc3b7c3c6.toInt(),0xc4737b7c.toInt(),0xd0343a40.toInt()))
         }
         stage.addView(tray,match,match)
         pages=FrameLayout(this); tray.addView(pages,FrameLayout.LayoutParams(match,match).apply { bottomMargin=dp(20) })
         counter = label("",11f).apply { setPadding(0,0,dp(14),0); tap { move(if(page==maxPage) -page else 1) } }
         tray.addView(counter,FrameLayout.LayoutParams(wrap,dp(22),Gravity.BOTTOM or Gravity.END))
         dock = row().apply {
-            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0x99141b22.toInt(),0x88313a43.toInt(),0xb0151b22.toInt()))
+            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xbd0e1015.toInt(),0xb63b4142.toInt(),0xab2f3333.toInt()))
         }
         body.addView(dock,match,dp(dockSize()+10))
+        val handle=label("▼",11f).apply {
+            background=glass(0xffaab6c3,0xff384659,6); contentDescription="Close launcher"; tap { show(false) }
+        }
+        tray.addView(handle,FrameLayout.LayoutParams(dp(48),dp(18),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        panels=LauncherPanels(this,screen)
         setContentView(root)
         if(android.os.Build.VERSION.SDK_INT>=30) {
             window.insetsController?.apply {
@@ -123,7 +139,7 @@ class HomeActivity : Activity() {
         drawDock()
     }
     private fun wallpaper() { wall.setImageResource(if(prefs.getBoolean("flowers",false)) R.drawable.bloom else R.drawable.stones) }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); card=0; show(false) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); panels.hide(); card=0; show(false) }
     private val root by lazy { RootCards(applicationInfo.sourceDir) }
     private var rootEnabled=false
     private var checking=false
@@ -140,6 +156,7 @@ class HomeActivity : Activity() {
     }
     override fun onStop() {
         foreground=false
+        if(panels.overview) panels.hide()
         if(rootEnabled && !pendingTask && !checking) root.cancel()
         tasks=emptyList()
         if(rootEnabled) { stopMotion(); deck.removeAllViews() }
@@ -174,13 +191,23 @@ class HomeActivity : Activity() {
             }
             val changed=tasks.map {it.key}!=result.map {it.key}
             tasks=result
+            panels.updateStatus(previewSummary())
+            if(changed && panels.overview) panels.hide()
             if(changed || enabling || deck.childCount==0) {
                 if(tracking) { tracking=false; velocity?.recycle(); velocity=null }
                 render()
             } else for(i in tasks.indices){
+                if(panels.overview) tasks[i].image?.let { panels.showPreview(i,it) }
                 val view=deck.findViewWithTag<View>(i) as? LinearLayout ?: continue
                 val image=view.findViewWithTag<ImageView>("preview") ?: continue
-                tasks[i].image?.let { image.setImageBitmap(it); image.scaleType=ImageView.ScaleType.CENTER_CROP }
+                val snapshot=tasks[i].image
+                if(snapshot!=null){
+                    image.setImageBitmap(snapshot); image.scaleType=ImageView.ScaleType.CENTER_CROP
+                } else {
+                    val app=apps.find {it.info.activityInfo.packageName==tasks[i].key.pkg}
+                    image.scaleType=ImageView.ScaleType.CENTER_INSIDE
+                    if(app!=null) image.bindIcon(app,dp(64)) else image.setImageDrawable(packageManager.defaultActivityIcon)
+                }
             }
         }
     }
@@ -213,20 +240,58 @@ class HomeActivity : Activity() {
             }
         }
     }
+    private fun previewSummary():String {
+        if(!rootEnabled) return "Normal mode shows launch shortcuts. Root mode shows available Android task snapshots."
+        if(tasks.isEmpty()) return "No recent tasks."
+        val states=tasks.groupingBy {it.status}.eachCount()
+        return "Previews: "+states.entries.joinToString(" · ") { "${it.value} ${it.key}" }
+    }
     private fun options() {
-        AlertDialog.Builder(this).setTitle("webThings by abrendan").setItems(arrayOf("All apps", "Recent cards", "Change wallpaper", "Default home app", "Android settings", "Icon style", "Find apps", if(checking) "Cancel root request" else if(rootEnabled) "Root mode · On" else "Root mode · Off", "Gestures")) { _,i ->
-            when(i) {
-                0 -> show(true)
-                1 -> show(false)
-                2 -> { prefs.edit().putBoolean("flowers",!prefs.getBoolean("flowers",false)).apply(); wallpaper() }
-                3 -> open(Intent(Settings.ACTION_HOME_SETTINGS))
-                4 -> open(Intent(Settings.ACTION_SETTINGS))
-                5 -> chooseIcons()
-                6 -> toggleSearch()
-                7 -> rootMenu()
-                else -> AlertDialog.Builder(this).setTitle("Using webThings").setMessage("Select Find apps in this menu to search. Swipe up on the dock or wallpaper for apps. Swipe sideways for pages or recent cards. Tap a card to reopen its app, or flick it up to remove a shortcut (normal) or close its Android task (Root). Hold an app to pin it. Hold a dock icon to reset it.").setPositiveButton("OK",null).show()
+        panels.menu(listOf(
+            Option(if(drawer) "Card view" else "Launcher") { show(!drawer) },
+            Option("Find apps") { toggleSearch() },
+            Option("Settings") { settingsPage() }
+        ))
+    }
+    private fun settingsPage(){
+        if(search.isShown) show(true)
+        val appearance=listOf(
+            Option("Card style",if(stacked) "Stacked" else "Classic") {
+                stacked=!stacked; prefs.edit().putBoolean("stacked",stacked).apply();render()
+            },
+            Option("Icon style",if(themed) "Glassworks" else "Default") {
+                prefs.edit().putBoolean("glassworks",!themed).apply();drawDock();render()
+            },
+            Option("Wallpaper",if(prefs.getBoolean("flowers",false)) "Flowers" else "Pebbles") {
+                prefs.edit().putBoolean("flowers",!prefs.getBoolean("flowers",false)).apply(); wallpaper()
+            })
+        val multitasking=mutableListOf(Option("Root mode",if(checking) "Cancel" else if(rootEnabled) "On" else "Off") { panels.hide();rootMenu() })
+        if(rootEnabled) multitasking.add(Option("Refresh previews") {
+            if(!pendingTask){ panels.updateStatus("Reading snapshots…"); readTasks() }
+        })
+        panels.settings(listOf("Appearance" to appearance,"Multitasking" to multitasking,"System" to listOf(
+            Option("Default home app") { open(Intent(Settings.ACTION_HOME_SETTINGS)) },
+            Option("Android settings") { open(Intent(Settings.ACTION_SETTINGS)) }
+        )),previewSummary())
+    }
+    private fun overview(){
+        if(cardCount==0 || drawer || pendingTask) return
+        val items=(0 until cardCount).mapNotNull { i ->
+            val task=if(rootEnabled)tasks.getOrNull(i) else null
+            val entry=if(task!=null) apps.find {it.info.activityInfo.packageName==task.key.pkg} else apps.find {it.id==recents.getOrNull(i)}
+            val title=entry?.label ?: task?.key?.pkg ?: return@mapNotNull null
+            val image=ImageView(this).apply {
+                tag="tile$i"
+                if(task?.image!=null){setImageBitmap(task.image);scaleType=ImageView.ScaleType.CENTER_CROP}
+                else {scaleType=ImageView.ScaleType.CENTER_INSIDE; if(entry!=null) bindIcon(entry,dp(54)) else setImageDrawable(packageManager.defaultActivityIcon)}
             }
-        }.show()
+            Tile(title,image){
+                card=i;renderCards()
+                deck.scaleX=.45f;deck.scaleY=.45f;deck.alpha=.45f
+                deck.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(275).start()
+            }
+        }
+        if(items.isNotEmpty()) panels.allCards(items)
     }
     private fun toggleSearch() {
         if(search.visibility==View.VISIBLE) { show(true); return }
@@ -241,13 +306,13 @@ class HomeActivity : Activity() {
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(search.windowToken,0)
             dock.visibility=View.VISIBLE; search.visibility=View.GONE; search.text.clear()
         }
-        menu.text=if(all) "Launcher ▾" else "webThings"
-        menu.background=if(all) glass(0xff343a44,0xff0b0c10,11) else null
+        menu.text=if(all) "Launcher ▾" else "webThings ▾"
+        menu.background=glass(0xff424446,0xff080809,10)
         if(!changing || stage.height==0) { render(); return }
         if(all) { renderPages(); reveal(0f) } else renderCards()
         settleTray(all)
     }
-    private fun back() { if(drawer) show(search.visibility==View.VISIBLE) else { card=0; render() } }
+    private fun back() { if(panels.visible) panels.hide() else if(drawer) show(search.visibility==View.VISIBLE) else { card=0; render() } }
     @Deprecated("Legacy Android back") override fun onBackPressed() = back()
     private fun open(intent: Intent): Boolean = try { startActivity(intent); true } catch (_: ActivityNotFoundException) {
         toast("No compatible app installed"); false
@@ -269,16 +334,6 @@ class HomeActivity : Activity() {
     }
     private val glassworks = Glassworks()
     private val themed get() = prefs.getBoolean("glassworks",true)
-
-    private fun chooseIcons() {
-        AlertDialog.Builder(this).setTitle("Icon style")
-            .setSingleChoiceItems(arrayOf("Glassworks · webThings", "Default app icons"), if(themed) 0 else 1) { dialog, index ->
-                prefs.edit().putBoolean("glassworks",index==0).apply()
-                dialog.dismiss()
-                drawDock()
-                render()
-            }.setNegativeButton("Cancel",null).show()
-    }
 
     private fun ImageView.bindIcon(entry:Entry, size:Int, slot:Int?=null) {
         val motif=Motif.select(themed,entry.info.activityInfo.packageName,entry.label,slot)
@@ -333,7 +388,7 @@ class HomeActivity : Activity() {
             val results=filtered()
             maxPage=max(0,(results.size-1)/sizing.capacity); page=page.coerceIn(0,maxPage)
             pages.tag=page
-            counter.text=if(maxPage<8) (0..maxPage).joinToString("  ") { if(it==page) "●" else "○" } else "${page+1} / ${maxPage+1}"
+            counter.text=if(maxPage<6) (0..maxPage).joinToString(" ") { if(it==page) "┃" else "│" } else "${page+1} / ${maxPage+1}"
             if(results.isEmpty()) {
                 pages.addView(label(if(loaded) "No matching apps" else "Loading apps…"),match,match); return
             }
@@ -359,7 +414,11 @@ class HomeActivity : Activity() {
             val history=recents.mapNotNull { id -> apps.find { it.id==id } }
             val last=if(rootEnabled) tasks.lastIndex else history.lastIndex
             card=card.coerceIn(0,max(0,last))
-            for(i in max(0,card-2)..min(last,card+2)) {
+            quickSearch.visibility=if(stacked && stage.height>dp(155)) View.VISIBLE else View.GONE
+            val width=if(stacked) min((stage.width*.56f).toInt(),(stage.height*.83f).toInt()) else sizing.cardWidth
+            val height=if(stacked) min((stage.height*.7f).toInt(),width*3/2) else sizing.cardHeight
+            val indices=if(stacked) min(last,card+3) downTo max(0,card-1) else max(0,card-2)..min(last,card+2)
+            for(i in indices) {
                 if(rootEnabled){
                     val task=tasks[i]
                     val entry=apps.find {it.info.activityInfo.packageName==task.key.pkg}
@@ -377,9 +436,9 @@ class HomeActivity : Activity() {
                             }
                         }
                         addView(preview,LinearLayout.LayoutParams(match,0,1f))
-                        tap { if(i==card) actOnTask(task.key,false) else move(i-card) }
+                        tap { if(i==card) actOnTask(task.key,false) else focusCard(i) }
                     }
-                    deck.addView(panel,FrameLayout.LayoutParams(sizing.cardWidth,sizing.cardHeight,Gravity.CENTER))
+                    deck.addView(panel,FrameLayout.LayoutParams(width,height,Gravity.CENTER))
                     continue
                 }
                 val app=history[i]
@@ -389,12 +448,12 @@ class HomeActivity : Activity() {
                     addView(label(app.label,16f).apply { background=glass(accent,0xff18252d,0); setPadding(dp(6),0,dp(6),0) },match,dp(38))
                     val icon=ImageView(this@HomeActivity).apply { bindIcon(app,dp(100)); scaleType=ImageView.ScaleType.FIT_CENTER; val p=dp(10);setPadding(p,p,p,p) }
                     addView(icon,LinearLayout.LayoutParams(min(dp(120),sizing.cardWidth),0,1f))
-                    addView(label("Tap to reopen",13f).apply { setBackgroundColor(0xff283337.toInt()) },match,dp(32))
+
                     tag=i
-                    tap { if(i==card) launch(app) else move(i-card) }
-                    setOnLongClickListener { if(i==card) dismiss() else move(i-card); true }
+                    tap { if(i==card) launch(app) else focusCard(i) }
+                    setOnLongClickListener { if(i==card) dismiss() else focusCard(i); true }
                 }
-                deck.addView(panel,FrameLayout.LayoutParams(sizing.cardWidth,sizing.cardHeight,Gravity.CENTER))
+                deck.addView(panel,FrameLayout.LayoutParams(width,height,Gravity.CENTER))
             }
             offset(0f,false)
     }
@@ -406,8 +465,8 @@ class HomeActivity : Activity() {
     private fun glide(from:Float,to:Float,frame:(Float)->Unit,done:()->Unit={}) {
         stopMotion()
         motion=android.animation.ValueAnimator.ofFloat(from,to).apply {
-            duration=240L
-            interpolator=android.view.animation.PathInterpolator(.18f,.76f,.25f,1f)
+            duration=if(drag==Drag.CARD) 220L else 310L
+            interpolator=android.view.animation.PathInterpolator(.19f,.77f,.26f,1f)
             addUpdateListener { frame(it.animatedValue as Float) }
             addListener(object:android.animation.AnimatorListenerAdapter(){
                 override fun onAnimationEnd(animation:android.animation.Animator){ motion=null; done() }
@@ -419,15 +478,19 @@ class HomeActivity : Activity() {
         progress=value
         tray.visibility=if(value==0f) View.GONE else View.VISIBLE
         tray.translationY=(1-value)*stage.height
-        deck.scaleX=1-.085f*value; deck.scaleY=deck.scaleX; deck.alpha=1-.65f*value
+        tray.alpha=.48f+.52f*value
+        wall.scaleX=1f+.035f*value;wall.scaleY=wall.scaleX
+        quickSearch.alpha=1f-value
+        dock.getChildAt(4)?.rotation=180f*value
+        deck.scaleX=1-.16f*value; deck.scaleY=deck.scaleX; deck.alpha=1-.65f*value
     }
     private fun settleTray(open:Boolean){
         drawer=open
-        menu.text=if(open) "Launcher ▾" else "webThings"
-        menu.background=if(open) glass(0xff343a44,0xff0b0c10,11) else null
+        menu.text=if(open) "Launcher ▾" else "webThings ▾"
+        menu.background=glass(0xff424446,0xff080809,10)
         glide(progress,if(open) 1f else 0f,::reveal)
     }
-    private fun stride(grid:Boolean)=if(grid) stage.width else Layout(stage.width,stage.height,density).cardWidth+dp(12)
+    private fun stride(grid:Boolean)=if(grid) stage.width else if(stacked) stage.width/2 else Layout(stage.width,stage.height,density).cardWidth+dp(12)
     private var shift=0f
     private fun offset(distance:Float,grid:Boolean){
         if(grid==drawer) shift=distance
@@ -437,12 +500,19 @@ class HomeActivity : Activity() {
         for(j in 0 until parent.childCount){
             val view=parent.getChildAt(j)
             val index=view.tag as? Int ?: continue
-            view.translationX=(index-current)*gap+distance
-            if(!grid){
-                val depth=min(1f,abs(view.translationX)/gap)
-                view.scaleY=1f-.08f*depth; view.alpha=1f-.13f*depth
+            if(grid) view.translationX=(index-current)*gap+distance
+            else {
+                val pose=cardPose(index-current+distance/gap,stage.width,stage.height,gap,stacked)
+                view.translationX=pose.x; view.translationY=pose.y; view.rotation=pose.rotation
+                view.scaleX=pose.scale; view.scaleY=pose.scale; view.alpha=pose.alpha
+                view.isClickable=pose.alpha>.01f; view.isLongClickable=!rootEnabled && view.isClickable
+                view.visibility=if(pose.alpha<=0f) View.INVISIBLE else View.VISIBLE
             }
         }
+    }
+    private fun focusCard(index:Int){
+        if(abs(index-card)<=1) move(index-card)
+        else { card=index;renderCards();offset(stride(false)*.45f,false);move(0) }
     }
     private fun move(delta:Int){
         val grid=drawer
@@ -463,6 +533,17 @@ class HomeActivity : Activity() {
             if(recents.isNotEmpty()) { offset(stride(false)*.45f,false); move(0) }
         }
     }
+    private var lastTap=-1000L
+    private var lastX=0f
+    private var lastY=0f
+    private var emptyStart=false
+    private fun hit(view:View,x:Float,y:Float):Boolean {
+        if(!view.isShown || view.alpha<=.01f) return false
+        val inverse=android.graphics.Matrix()
+        if(!view.matrix.invert(inverse)) return false
+        val pt=floatArrayOf(x-view.left,y-view.top);inverse.mapPoints(pt)
+        return pt[0] in 0f..view.width.toFloat() && pt[1] in 0f..view.height.toFloat()
+    }
     private var fromDock=false
     private var x0=0f
     private var y0=0f
@@ -471,6 +552,7 @@ class HomeActivity : Activity() {
     private var drag=Drag.WAIT
     private var velocity:VelocityTracker?=null
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if(panels.visible) return super.dispatchTouchEvent(event)
         val x=event.rawX; val y=event.rawY
         if(event.actionMasked==MotionEvent.ACTION_DOWN) {
             val pos=IntArray(2); stage.getLocationOnScreen(pos)
@@ -481,7 +563,10 @@ class HomeActivity : Activity() {
             if(tracking){
                 motion?.end()
                 val panel=deck.findViewWithTag<View>(card)
-                onCard=!fromDock && !pendingTask && !drawer && panel!=null && abs(x-pos[0]-stage.width/2)<panel.width/2 && abs(y-pos[1]-stage.height/2)<panel.height/2
+                val sx=x-pos[0]; val sy=y-pos[1]
+                onCard=!fromDock && !pendingTask && !drawer && panel!=null && hit(panel,sx,sy)
+                emptyStart=!drawer && !fromDock && !hit(quickSearch,sx,sy) && (0 until deck.childCount).none {hit(deck.getChildAt(it),sx,sy)}
+                if(!emptyStart) lastTap=-1000L
                 velocity?.recycle(); velocity=VelocityTracker.obtain()
             }
         }
@@ -491,6 +576,7 @@ class HomeActivity : Activity() {
         if(event.actionMasked==MotionEvent.ACTION_MOVE){
             if(drag==Drag.WAIT && max(abs(dx),abs(dy))>ViewConfiguration.get(this).scaledTouchSlop){
                 val cancel=MotionEvent.obtain(event); cancel.action=MotionEvent.ACTION_CANCEL; super.dispatchTouchEvent(cancel); cancel.recycle()
+                lastTap=-1000L
                 drag=dragFor(fromDock,onCard,dx,dy)
                 if(drag==Drag.TRAY && !drawer){ page=0; renderPages() }
             }
@@ -500,7 +586,7 @@ class HomeActivity : Activity() {
                     val limit=stride(drawer).toFloat()
                     offset(if(edge) dx*.2f else dx.coerceIn(-limit,limit),drawer)
                 }
-                Drag.CARD -> deck.findViewWithTag<View>(card)?.translationY=min(0f,dy)
+                Drag.CARD -> deck.findViewWithTag<View>(card)?.apply { translationY=(if(stacked) stage.height*.045f else 0f)+min(0f,dy);rotation=(if(stacked)4f else 0f)+dx*.02f }
                 Drag.TRAY -> reveal(((if(drawer) 1f else 0f)-dy/stage.height.coerceAtLeast(1)).coerceIn(0f,1f))
                 else -> Unit
             }
@@ -511,12 +597,19 @@ class HomeActivity : Activity() {
             velocity?.computeCurrentVelocity(1000)
             val vx=velocity?.xVelocity?:0f; val vy=velocity?.yVelocity?:0f
             velocity?.recycle(); velocity=null
+            if(released && drag==Drag.WAIT && emptyStart && event.eventTime-event.downTime<ViewConfiguration.getLongPressTimeout()){
+                val near=hypot(x-lastX,y-lastY)<ViewConfiguration.get(this).scaledDoubleTapSlop
+                if(near && event.eventTime-lastTap<=ViewConfiguration.getDoubleTapTimeout()) {
+                    lastTap=-1000L; super.dispatchTouchEvent(event); overview(); return true
+                }
+                lastTap=event.eventTime;lastX=x;lastY=y
+            }
             when(drag){
                 Drag.PAGE -> move(if(released && (abs(dx)>stride(drawer)*.2f || abs(vx)>dp(420))) -dx.sign.toInt() else 0)
                 Drag.CARD -> {
                     val panel=deck.findViewWithTag<View>(card) ?: return true
                     if(released && (dy< -dp(42) || vy< -dp(450))) dismiss()
-                    else glide(panel.translationY,0f,{ panel.translationY=it })
+                    else glide(panel.translationY,if(stacked) stage.height*.045f else 0f,{ panel.translationY=it }) {offset(0f,false)}
                 }
                 Drag.TRAY -> {
                     val change=released && (if(drawer) dy>dp(40)||vy>dp(450) else dy< -dp(40)||vy< -dp(450))

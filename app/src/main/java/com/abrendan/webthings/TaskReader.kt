@@ -25,26 +25,48 @@ object TaskReader {
         }.take(24)
     }
 
-    // Only use cached Android Recents images. Never capture the screen or request a new snapshot.
-    private fun preview(id:Int):ByteArray {
-        val method=api.methods.first { it.name=="getTaskSnapshot" && it.parameterCount in 2..3 }
-        val snapshot=(if(method.parameterCount==2) method.invoke(service,id,false)
-            else method.invoke(service,id,false,false)) ?: return byteArrayOf()
+    // Use Android's existing Recents buffers only. Never request screen capture.
+    private val snapshotMethod by lazy {
+        api.methods.firstOrNull { it.name=="getTaskSnapshot" && it.parameterTypes.toList() in listOf(
+            listOf(integer, java.lang.Boolean.TYPE), listOf(integer, java.lang.Boolean.TYPE, java.lang.Boolean.TYPE)) }
+    }
+    private fun preview(id:Int, low:Boolean):PreviewFrame {
+        val method=snapshotMethod ?: return PreviewFrame("Unsupported Android API")
+        val snapshot=(if(method.parameterCount==2) method.invoke(service,id,low)
+            else method.invoke(service,id,low,false)) ?: return PreviewFrame("No snapshot")
         fun get(name:String)=snapshot.javaClass.getMethod(name).invoke(snapshot)
-        val buffer=get("getHardwareBuffer") as? HardwareBuffer ?: return byteArrayOf()
+        val buffer=get("getHardwareBuffer") as? HardwareBuffer ?: return PreviewFrame("Missing buffer")
         buffer.use {
-            if(get("isRealSnapshot")!=true || (buffer.usage and HardwareBuffer.USAGE_PROTECTED_CONTENT)!=0L) return byteArrayOf()
-            val hardware=Bitmap.wrapHardwareBuffer(buffer,get("getColorSpace") as? ColorSpace) ?: return byteArrayOf()
+            if(get("isRealSnapshot")!=true || (buffer.usage and HardwareBuffer.USAGE_PROTECTED_CONTENT)!=0L) return PreviewFrame("Private or placeholder")
+            val space=runCatching {get("getColorSpace") as? ColorSpace}.getOrNull()
+            val hardware=runCatching { Bitmap.wrapHardwareBuffer(buffer,space) }.getOrNull()
+                ?: Bitmap.wrapHardwareBuffer(buffer,null) ?: return PreviewFrame("Unsupported buffer")
+            // Scaling a HARDWARE bitmap can create another GPU bitmap. Read it back once
+            // before any resize or JPEG encoding, especially in a headless app_process.
+            val pixels=try { hardware.copy(Bitmap.Config.ARGB_8888,false) } finally { hardware.recycle() }
+                ?: return PreviewFrame("Buffer read failed")
             try {
-                val scale=minOf(1f,512f/maxOf(hardware.width,hardware.height))
-                val image=Bitmap.createScaledBitmap(hardware,(hardware.width*scale).toInt().coerceAtLeast(1),(hardware.height*scale).toInt().coerceAtLeast(1),true)
+                val scale=minOf(1f,600f/maxOf(pixels.width,pixels.height))
+                val image=Bitmap.createScaledBitmap(pixels,(pixels.width*scale).toInt().coerceAtLeast(1),(pixels.height*scale).toInt().coerceAtLeast(1),true)
                 try {
                     val bytes=ByteArrayOutputStream()
-                    image.compress(Bitmap.CompressFormat.JPEG,82,bytes)
-                    return bytes.toByteArray()
-                } finally { if(image!==hardware) image.recycle() }
-            } finally { hardware.recycle() }
+                    if(!image.compress(Bitmap.CompressFormat.JPEG,88,bytes) || bytes.size()==0) return PreviewFrame("Encoding failed")
+                    return PreviewFrame("Ready",bytes.toByteArray())
+                } finally { if(image!==pixels) image.recycle() }
+            } finally { pixels.recycle() }
         }
+    }
+    private fun loadPreview(id:Int):PreviewFrame {
+        var result=PreviewFrame("No snapshot")
+        for(low in listOf(false,true)) {
+            val frame=try { preview(id,low) } catch(e:Exception) {
+                val cause=e.cause ?: e
+                PreviewFrame(if(cause is SecurityException) "Access denied" else cause.javaClass.simpleName)
+            } catch(_:LinkageError) { PreviewFrame("Unsupported Android API") }
+            if(frame.bytes.isNotEmpty() || frame.reason in listOf("Private or placeholder","Access denied","Unsupported Android API")) return frame
+            if(frame.reason!="No snapshot" || !low) result=frame
+        }
+        return result
     }
     @JvmStatic fun main(args:Array<String>) {
         check(android.os.Process.myUid()==0)
@@ -59,9 +81,12 @@ object TaskReader {
             out.writeInt(items.size)
             items.forEach { out.writeInt(it.number); out.writeUTF(it.pkg) }
             out.flush()
-            for(item in items){
-                val data=runCatching { preview(item.number) }.getOrDefault(byteArrayOf())
-                out.writeInt(data.size); out.write(data); out.flush()
+            for((index,item) in items.withIndex()){
+                var frame=loadPreview(item.number)
+                if(index==0 && frame.reason=="No snapshot") {
+                    Thread.sleep(220); frame=loadPreview(item.number)
+                }
+                frame.write(out); out.flush()
             }
         } else {
             val target=TaskKey(request.readInt(),request.readUTF())

@@ -10,20 +10,26 @@ For a local build use JDK 17, Android SDK 35 and build tools 35.0.0: `bash gradl
 
 ## Use
 
-Open webThings, tap **webThings → Default home app**, and select webThings. To switch back, choose the previous launcher in Android Settings → Apps → Default apps → Home app.
+Open webThings, tap **webThings → Settings → Default home app**, and select webThings. To switch back, choose the previous launcher in Android Settings → Apps → Default apps → Home app.
 
-- **webThings → Icon style** switches between the original Glassworks collection and unmodified app icons. Glassworks uses handcrafted illustrations for common utilities and a glass bezel around other installed icons. The launcher arrow is a control, not an app.
+- **webThings → Settings → Icon style** switches between the original Glassworks collection and unmodified app icons. Glassworks uses handcrafted illustrations for common utilities and a glass bezel around other installed icons. The launcher arrow is a control, not an app.
 - Tap the arrow or swipe up from anywhere on the dock or wallpaper to browse apps. Swipe sideways for pages. Choose Find apps in the top-left menu to search.
 - Hold an app to pin it to one of four dock slots or see app info. Hold a dock shortcut to restore its default.
 - In normal mode, recent cards are local shortcuts to apps opened through webThings, not live Android task screenshots. Flick up to remove a card. This does not terminate the underlying app.
-- Tap the top-left menu to switch between the pebbles and flowers wallpapers.
+- Use Settings → Wallpaper to switch between the pebbles and flowers wallpapers.
 
 Design references: the supplied Palm Pre photos and [Ars Technica’s webOS review](https://arstechnica.com/gadgets/2009/06/ars-palm-pre-review). Original wallpaper and launcher artwork. Not affiliated with Palm.
 
-## Optional Root mode — 1.2.0
+## Optional Root mode — 1.3.0
 
-On an already-rooted Android 12+ phone, choose **webThings → Root mode · Off → Request root** and approve in your superuser manager. This does not root the phone. Only grant access to builds you trust. Choose **Root mode · On** to return to normal mode; revoke the grant separately in your root manager if desired.
+On an already-rooted Android 12+ phone, choose **webThings → Settings → Root mode · Off → Request root** and approve in your superuser manager. This does not root the phone. Only grant access to builds you trust. Choose **Root mode · On** to return to normal mode; revoke the grant separately in your root manager if desired.
 
 The launcher requests up to 24 standard Android Recents tasks from the current profile on return to Home. This includes resumable tasks even if Android reclaimed their process. Tap a card to resume its exact task, or flick it upward to remove it like Android Recents. Save work before dismissing; this is not a force-stop. Swiping up from the dock opens the drawer in either mode.
 
 Previews are Android’s cached snapshots, not a live screen recording. They stay in memory, and webThings blocks screenshots of its window during Root mode. Missing or protected previews use icons. Some OEMs restrict task management independently of superuser approval. If task listing fails, the launcher returns to normal mode. The Android build tests check gesture routing and task filtering, not actual root privileges or visual behavior on a device.
+
+## Card navigation
+
+Classic is the default. Tap **webThings → Settings → Card style** to switch to the angled Stacked layout with quick search. Double-tap empty wallpaper near the cards to see a scrollable overview. Tap a thumbnail to focus it, then tap the card to resume. Done or Back leaves the overview.
+
+With Root mode active, **Settings → Multitasking** lists aggregate snapshot results. Refresh previews retries the Android Recents cache. Protected or unavailable images retain their icons. No previews are written to disk.
