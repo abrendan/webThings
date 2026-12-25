@@ -1,4 +1,4 @@
-name: Build webThings APK
+name: Build webThings APK and bundle
 on:
   push:
     branches: [main]
@@ -14,19 +14,48 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
       - run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v5
-      - run: bash gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
-      - name: Attach verified APK to private prerelease
+      - name: Build and test without release credentials
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:bundleRelease
+      - name: Sign and verify both APKs and Play bundle
+        env:
+          RELEASE_STORE: ${{ secrets.WEBTHINGS_RELEASE_P12 }}
+          DEBUG_STORE: ${{ secrets.WEBTHINGS_DEBUG_P12 }}
+          STORE_PASSWORD: ${{ secrets.WEBTHINGS_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          printf %s "${RELEASE_STORE:?}" | base64 -d > "$keys/release.p12"
+          printf %s "${DEBUG_STORE:?}" | base64 -d > "$keys/debug.p12"
+          unset RELEASE_STORE DEBUG_STORE
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          for variant in release debug; do
+            apk=app/build/outputs/apk/$variant/app-$variant.apk
+            if [[ $variant == release ]]; then apk=${apk%.apk}-unsigned.apk; fi
+            "$tools/apksigner" sign --ks "$keys/$variant.p12" --ks-type PKCS12 --ks-pass env:STORE_PASSWORD --ks-key-alias webthings \
+              --out "webThings-$variant.apk" "$apk"
+            "$tools/apksigner" verify --print-certs "webThings-$variant.apk" > "$keys/$variant.info"
+            keytool -exportcert -alias webthings -keystore "$keys/$variant.p12" -storepass:env STORE_PASSWORD > "$keys/$variant.der"
+            grep -F "certificate SHA-256 digest: $(sha256sum "$keys/$variant.der" | cut -d' ' -f1)" "$keys/$variant.info"
+          done
+          ! cmp -s "$keys/debug.der" "$keys/release.der" || exit 1
+          jarsigner -keystore "$keys/release.p12" -storepass:env STORE_PASSWORD -signedjar webThings-play.aab app/build/outputs/bundle/release/app-release.aab webthings
+          jarsigner -verify -strict -keystore "$keys/release.p12" -storepass:env STORE_PASSWORD webThings-play.aab webthings
+      - name: Attach verified builds to private prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk webThings-debug.apk
-          gh release create "debug-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" webThings-debug.apk \
-            --target "$GITHUB_SHA" --prerelease --title "webThings debug $GITHUB_RUN_NUMBER" \
-            --notes "Native Android debug APK. Uninstall a differently signed build before installing."
+          version=$(awk -F"'" '/versionName/{print $2}' app/build.gradle)
+          gh release create "android-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" webThings-release.apk webThings-debug.apk webThings-play.aab \
+            --target "$GITHUB_SHA" --prerelease --title "webThings $version" \
+            --notes 'Install the release APK for regular use. The debug APK uses a separate certificate. Upload the signed AAB to Play Console. Switching signatures requires uninstalling and clears preferences.'

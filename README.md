@@ -4,9 +4,9 @@ Native Kotlin home launcher for Android 8.0+ (`com.abrendan.webthings`). Built w
 
 ## GitHub Actions
 
-Push the extracted project contents to the repository root, including `.github/workflows/android.yml` and the Gradle wrapper. Open **Actions → Build webThings APK**. Pushes to main and manual runs on main build the APK and run layout tests. Go to **Releases**, open the newest private prerelease and install `webThings-debug.apk`. Debug builds use temporary signing keys: a build from another machine or runner may require uninstalling the previous build, which removes preferences. Switch back to your previous launcher first.
+Main builds run unit tests, then sign and verify a release APK, a separate debug APK and a Play upload bundle. Download them from the private GitHub prerelease. Only switch between signing identities after selecting a different home app and noting your settings: uninstalling clears preferences. Play App Signing may use a different distribution certificate.
 
-For a local build use JDK 17, Android SDK 35 and build tools 35.0.0: `bash gradlew :app:assembleDebug :app:testDebugUnitTest`.
+For recovery, restore the two base64-encoded PKCS12 files as Actions secrets `WEBTHINGS_RELEASE_P12` and `WEBTHINGS_DEBUG_P12` and the shared keystore password as `WEBTHINGS_STORE_PASSWORD`. Both aliases are `webthings`. Never commit the files or passwords. For a local debug build use JDK 17, Android SDK 36 and build tools 35.0.0: `bash gradlew :app:assembleDebug :app:testDebugUnitTest`.
 
 ## Use
 
@@ -21,7 +21,7 @@ Open webThings, tap **webThings → Settings → Default home app**, and select 
 
 Design references: the supplied Palm Pre photos and [Ars Technica’s webOS review](https://arstechnica.com/gadgets/2009/06/ars-palm-pre-review). Original wallpaper and launcher artwork. Not affiliated with Palm.
 
-## Optional Root mode — 1.3.3
+## Optional Root mode — 1.3.4
 
 On an already-rooted Android 12+ phone, choose **webThings → Settings → Root mode · Off → Request root** and approve in your superuser manager. This does not root the phone. Only grant access to builds you trust. Choose **Root mode · On** to return to normal mode; revoke the grant separately in your root manager if desired.
 

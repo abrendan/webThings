@@ -66,3 +66,12 @@ internal class RootCards(apk:String) {
         }
     }
 }
+
+// A streamed list arrives before its frames. Never match by position or retain
+// a preview after a terminal response, including private/placeholder frames.
+internal fun mergePreviews(previous:List<RootCard>,incoming:List<RootCard>):List<RootCard> {
+    val byTask=previous.associateBy { it.key }
+    return incoming.map { card ->
+        if(card.status=="Loading" && card.image==null) byTask[card.key] ?: card else card
+    }
+}

@@ -251,7 +251,7 @@ class HomeActivity : Activity() {
                 if(enabling) toast(if(result.isEmpty()) "Root mode on · No recent tasks" else "Root mode on")
             }
             val changed=tasks.map {it.key}!=result.map {it.key}
-            tasks=result
+            tasks=mergePreviews(tasks,result)
             panels.updateStatus(previewSummary())
             if(changed && panels.overview) panels.hide()
             if(changed || enabling || deck.childCount==0) {
