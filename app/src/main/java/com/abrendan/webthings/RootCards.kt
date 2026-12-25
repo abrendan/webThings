@@ -1,0 +1,67 @@
+package com.abrendan.webthings
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
+import java.io.*
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+internal data class RootCard(val key:TaskKey, val image:Bitmap?=null)
+
+/** All preview bytes travel by private pipes, never shared storage. */
+internal class RootCards(apk:String) {
+    private val main=Handler(Looper.getMainLooper())
+    private val io=Executors.newSingleThreadExecutor()
+    private val watchdog=Executors.newSingleThreadScheduledExecutor()
+    private val command="CLASSPATH='${apk.replace("'", "'\\''")}' /system/bin/app_process /system/bin com.abrendan.webthings.TaskReader"
+    @Volatile private var serial=0
+    @Volatile private var active:Process?=null
+    fun cancel(){ serial++; active?.destroyForcibly() }
+    fun shutdown(){ cancel(); io.shutdownNow(); watchdog.shutdownNow() }
+
+    fun execute(action:String,target:TaskKey?=null,fail:()->Unit,update:(List<RootCard>)->Unit) {
+        cancel()
+        val ticket=serial
+        fun deliver(block:()->Unit){ main.post { if(ticket==serial) block() } }
+        io.execute {
+            if(ticket!=serial) return@execute
+            try {
+                val process=ProcessBuilder("su","-c",command).redirectError(ProcessBuilder.Redirect.to(File("/dev/null"))).start()
+                active=process
+                try {
+                    if(ticket!=serial) return@execute
+                    val cutoff=watchdog.schedule({process.destroyForcibly(); Unit},30,TimeUnit.SECONDS)
+                    try {
+                        DataOutputStream(process.outputStream).use { out ->
+                            out.writeInt(android.os.Process.myUid()/100000)
+                            out.writeUTF(action)
+                            if(target!=null){out.writeInt(target.number);out.writeUTF(target.pkg)}
+                        }
+                        DataInputStream(BufferedInputStream(process.inputStream)).use { input ->
+                            check(input.readInt()==0x57543132)
+                            if(target!=null){
+                                check(input.readBoolean()); deliver { update(emptyList()) }
+                            } else {
+                                val count=input.readInt(); check(count in 0..24)
+                                val cards=MutableList(count) { RootCard(TaskKey(input.readInt(),input.readUTF())) }
+                                fun emit(){ val snapshot=cards.toList(); deliver { update(snapshot) } }
+                                emit()
+                                for(i in cards.indices){
+                                    if(ticket!=serial) break
+                                    val size=input.readInt(); check(size in 0..1048576)
+                                    if(size==0) continue
+                                    val bytes=ByteArray(size); input.readFully(bytes)
+                                    cards[i]=cards[i].copy(image=BitmapFactory.decodeByteArray(bytes,0,size))
+                                    if(i<3) emit()
+                                }
+                                emit()
+                            }
+                        }
+                    } finally { cutoff.cancel(false) }
+                } finally { process.destroy(); active=null }
+            } catch(_:Exception) { deliver(fail) }
+        }
+    }
+}

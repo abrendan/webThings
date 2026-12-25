@@ -124,8 +124,82 @@ class HomeActivity : Activity() {
     }
     private fun wallpaper() { wall.setImageResource(if(prefs.getBoolean("flowers",false)) R.drawable.bloom else R.drawable.stones) }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); card=0; show(false) }
-    override fun onResume() { super.onResume(); refresh() }
-    override fun onDestroy() { loader.shutdownNow(); super.onDestroy() }
+    private val root by lazy { RootCards(applicationInfo.sourceDir) }
+    private var rootEnabled=false
+    private var checking=false
+    private var pendingTask=false
+    private var tasks=listOf<RootCard>()
+    private val cardCount get()=if(rootEnabled) tasks.size else recents.size
+    private val locked get()=(getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isDeviceLocked
+    private var foreground=false
+
+    override fun onResume() {
+        super.onResume(); foreground=true
+        refresh()
+        if(!checking && !pendingTask && prefs.getBoolean("root",false)) readTasks()
+    }
+    override fun onStop() {
+        foreground=false
+        if(rootEnabled && !pendingTask && !checking) root.cancel()
+        tasks=emptyList()
+        if(rootEnabled) { stopMotion(); deck.removeAllViews() }
+        super.onStop()
+    }
+    private fun normalMode(message:String){
+        root.cancel(); rootEnabled=false; checking=false; pendingTask=false
+        prefs.edit().putBoolean("root",false).apply()
+        tasks=emptyList(); card=0; render()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        toast(message)
+    }
+    private fun rootMenu(){
+        if(rootEnabled || checking) { normalMode("Root mode off"); return }
+        if(android.os.Build.VERSION.SDK_INT<31){ toast("Root mode requires Android 12 or newer"); return }
+        AlertDialog.Builder(this).setTitle("Enable Root mode?")
+            .setMessage("Only for already-rooted devices. Grant webThings superuser access to show this profile’s Android Recents tasks and available previews. Previews stay in memory. Swiping a card up removes the Android task and may discard unsaved work. This does not force-stop background services. Turn it off here at any time.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Request root"){_,_->
+                show(false); card=0; checking=true; toast("Requesting root access…"); readTasks()
+            }.show()
+    }
+    private fun readTasks(){
+        if(locked){ checking=false; return }
+        root.execute("list",fail={normalMode("Root unavailable or denied. Using normal cards.")}) { result ->
+            val enabling=checking
+            checking=false
+            if(!foreground || locked) return@execute
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if(!rootEnabled){
+                rootEnabled=true; prefs.edit().putBoolean("root",true).apply()
+                if(enabling) toast(if(result.isEmpty()) "Root mode on · No recent tasks" else "Root mode on")
+            }
+            val changed=tasks.map {it.key}!=result.map {it.key}
+            tasks=result
+            if(changed || enabling || deck.childCount==0) {
+                if(tracking) { tracking=false; velocity?.recycle(); velocity=null }
+                render()
+            } else for(i in tasks.indices){
+                val view=deck.findViewWithTag<View>(i) as? LinearLayout ?: continue
+                val image=view.findViewWithTag<ImageView>("preview") ?: continue
+                tasks[i].image?.let { image.setImageBitmap(it); image.scaleType=ImageView.ScaleType.CENTER_CROP }
+            }
+        }
+    }
+    private fun actOnTask(key:TaskKey,close:Boolean){
+        if(pendingTask || locked || !rootEnabled || tasks.none {it.key==key}) {render(); return}
+        pendingTask=true
+        root.execute(if(close) "close" else "resume",key,fail={
+            pendingTask=false; toast(if(close) "Android couldn’t remove this task" else "Couldn’t resume this task")
+            render(); if(foreground) readTasks()
+        }) {
+            pendingTask=false
+            if(close) {
+                tasks=tasks.filterNot {it.key==key}; renderCards()
+                if(tasks.isNotEmpty()) {offset(stride(false)*.35f,false); move(0)}
+                if(foreground) readTasks()
+            }
+        }
+    }
+    override fun onDestroy() { root.shutdown(); loader.shutdownNow(); super.onDestroy() }
     private fun refresh() {
         val serial = ++generation
         loader.execute {
@@ -140,7 +214,7 @@ class HomeActivity : Activity() {
         }
     }
     private fun options() {
-        AlertDialog.Builder(this).setTitle("webThings by abrendan").setItems(arrayOf("All apps", "Recent cards", "Change wallpaper", "Default home app", "Android settings", "Icon style", "Find apps", "Gestures")) { _,i ->
+        AlertDialog.Builder(this).setTitle("webThings by abrendan").setItems(arrayOf("All apps", "Recent cards", "Change wallpaper", "Default home app", "Android settings", "Icon style", "Find apps", if(checking) "Cancel root request" else if(rootEnabled) "Root mode · On" else "Root mode · Off", "Gestures")) { _,i ->
             when(i) {
                 0 -> show(true)
                 1 -> show(false)
@@ -149,7 +223,8 @@ class HomeActivity : Activity() {
                 4 -> open(Intent(Settings.ACTION_SETTINGS))
                 5 -> chooseIcons()
                 6 -> toggleSearch()
-                else -> AlertDialog.Builder(this).setTitle("Using webThings").setMessage("Select Find apps in this menu to search. Swipe up on the wallpaper for apps. Swipe sideways for pages or recent cards. Tap a card to reopen its app, or flick it up to remove the shortcut. Hold an app to pin it. Hold a dock icon to reset it.").setPositiveButton("OK",null).show()
+                7 -> rootMenu()
+                else -> AlertDialog.Builder(this).setTitle("Using webThings").setMessage("Select Find apps in this menu to search. Swipe up on the dock or wallpaper for apps. Swipe sideways for pages or recent cards. Tap a card to reopen its app, or flick it up to remove a shortcut (normal) or close its Android task (Root). Hold an app to pin it. Hold a dock icon to reset it.").setPositiveButton("OK",null).show()
             }
         }.show()
     }
@@ -282,8 +357,31 @@ class HomeActivity : Activity() {
             deck.removeAllViews()
             val sizing=Layout(stage.width,stage.height,density)
             val history=recents.mapNotNull { id -> apps.find { it.id==id } }
-            card=card.coerceIn(0,max(0,history.lastIndex))
-            for(i in max(0,card-2)..min(history.lastIndex,card+2)) {
+            val last=if(rootEnabled) tasks.lastIndex else history.lastIndex
+            card=card.coerceIn(0,max(0,last))
+            for(i in max(0,card-2)..min(last,card+2)) {
+                if(rootEnabled){
+                    val task=tasks[i]
+                    val entry=apps.find {it.info.activityInfo.packageName==task.key.pkg}
+                    val title=entry?.label ?: task.key.pkg
+                    val panel=row().apply {
+                        tag=i; orientation=LinearLayout.VERTICAL; elevation=dp(7).toFloat(); clipToOutline=true
+                        background=glass(0xff414b54,0xff15191f,14)
+                        addView(label(title,13f).apply { setPadding(dp(8),0,dp(8),0) },match,dp(27))
+                        val preview=ImageView(this@HomeActivity).apply {
+                            tag="preview"
+                            if(task.image!=null){ setImageBitmap(task.image); scaleType=ImageView.ScaleType.CENTER_CROP }
+                            else {
+                                scaleType=ImageView.ScaleType.CENTER_INSIDE
+                                if(entry!=null) bindIcon(entry,dp(64)) else setImageDrawable(packageManager.defaultActivityIcon)
+                            }
+                        }
+                        addView(preview,LinearLayout.LayoutParams(match,0,1f))
+                        tap { if(i==card) actOnTask(task.key,false) else move(i-card) }
+                    }
+                    deck.addView(panel,FrameLayout.LayoutParams(sizing.cardWidth,sizing.cardHeight,Gravity.CENTER))
+                    continue
+                }
                 val app=history[i]
                 val panel=row().apply {
                     orientation=LinearLayout.VERTICAL; background=glass(0xf6f6f8fa,0xebc5cdd4,14); elevation=dp(7).toFloat(); clipToOutline=true
@@ -349,7 +447,7 @@ class HomeActivity : Activity() {
     private fun move(delta:Int){
         val grid=drawer
         val current=if(grid) page else card
-        val next=(current+delta).coerceIn(0,if(grid) maxPage else max(0,recents.lastIndex))
+        val next=(current+delta).coerceIn(0,if(grid) maxPage else max(0,cardCount-1))
         if(abs(next-current)>1){ page=next; renderPages(); return }
         glide(shift,((current-next)*stride(grid)).toFloat(),{offset(it,grid)}) {
             if(grid){ page=next; renderPages() } else { card=next; renderCards() }
@@ -357,13 +455,15 @@ class HomeActivity : Activity() {
     }
     private fun dismiss(){
         val panel=deck.findViewWithTag<View>(card) ?: return
+        val task=if(rootEnabled) tasks.getOrNull(card) else null
         glide(panel.translationY,-stage.height.toFloat(),{panel.translationY=it}) {
+            if(task!=null) { actOnTask(task.key,true); return@glide }
             if(card in recents.indices){ recents.removeAt(card); saveRecent() }
             renderCards()
             if(recents.isNotEmpty()) { offset(stride(false)*.45f,false); move(0) }
         }
     }
-    private enum class Drag { WAIT, PAGE, TRAY, CARD }
+    private var fromDock=false
     private var x0=0f
     private var y0=0f
     private var tracking=false
@@ -374,12 +474,14 @@ class HomeActivity : Activity() {
         val x=event.rawX; val y=event.rawY
         if(event.actionMasked==MotionEvent.ACTION_DOWN) {
             val pos=IntArray(2); stage.getLocationOnScreen(pos)
-            tracking=y>=pos[1] && y<pos[1]+stage.height
+            val dockPos=IntArray(2); dock.getLocationOnScreen(dockPos)
+            fromDock=dock.isShown && y>=dockPos[1] && y<dockPos[1]+dock.height
+            tracking=fromDock || (y>=pos[1] && y<pos[1]+stage.height)
             drag=Drag.WAIT; x0=x; y0=y
             if(tracking){
                 motion?.end()
                 val panel=deck.findViewWithTag<View>(card)
-                onCard=!drawer && panel!=null && abs(x-pos[0]-stage.width/2)<panel.width/2 && abs(y-pos[1]-stage.height/2)<panel.height/2
+                onCard=!fromDock && !pendingTask && !drawer && panel!=null && abs(x-pos[0]-stage.width/2)<panel.width/2 && abs(y-pos[1]-stage.height/2)<panel.height/2
                 velocity?.recycle(); velocity=VelocityTracker.obtain()
             }
         }
@@ -389,12 +491,12 @@ class HomeActivity : Activity() {
         if(event.actionMasked==MotionEvent.ACTION_MOVE){
             if(drag==Drag.WAIT && max(abs(dx),abs(dy))>ViewConfiguration.get(this).scaledTouchSlop){
                 val cancel=MotionEvent.obtain(event); cancel.action=MotionEvent.ACTION_CANCEL; super.dispatchTouchEvent(cancel); cancel.recycle()
-                drag=when { abs(dx)>abs(dy) -> Drag.PAGE; onCard && dy<0 -> Drag.CARD; else -> Drag.TRAY }
+                drag=dragFor(fromDock,onCard,dx,dy)
                 if(drag==Drag.TRAY && !drawer){ page=0; renderPages() }
             }
             when(drag){
                 Drag.PAGE -> {
-                    val edge=if(drawer) (dx>0 && page==0)||(dx<0 && page==maxPage) else (dx>0 && card==0)||(dx<0 && card>=recents.lastIndex)
+                    val edge=if(drawer) (dx>0 && page==0)||(dx<0 && page==maxPage) else (dx>0 && card==0)||(dx<0 && card>=cardCount-1)
                     val limit=stride(drawer).toFloat()
                     offset(if(edge) dx*.2f else dx.coerceIn(-limit,limit),drawer)
                 }
