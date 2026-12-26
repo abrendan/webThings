@@ -138,10 +138,11 @@ done
 
 # One pull from the physical edge opens SystemUI, not just the status bar.
 adb shell input swipe 320 1 320 640 410
+adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp|mStatusBarHeight" || true
 screen
 grep -Eq 'com.android.systemui:id/(notification_stack_scroller|quick_settings_panel|qs_frame|notification_panel|qs_header|qs_container)' /tmp/screen.xml
 adb shell cmd statusbar collapse
-sleep 1
+sleep 3
 echo 'Shade verified with webOS bar'
 # The Android bar option must apply in place and keep the one-pull shade.
 tap 'webThings ▾'
@@ -159,10 +160,11 @@ tap 'Done'
 screen
 locate 'Search apps'
 adb shell input swipe 320 1 320 640 410
+adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp|mStatusBarHeight" || true
 screen
 grep -Eq 'com.android.systemui:id/(notification_stack_scroller|quick_settings_panel|qs_frame|notification_panel|qs_header|qs_container)' /tmp/screen.xml
 adb shell cmd statusbar collapse
-sleep 1
+sleep 3
 echo 'Shade verified with Android bar'
 tap 'webThings ▾'
 tap 'Settings'
@@ -176,7 +178,7 @@ adb shell input swipe 360 30 360 500 300
 screen
 grep -Eq 'com.android.systemui:id/(notification_stack_scroller|quick_settings_panel|qs_frame|notification_panel|qs_header|qs_container)' /tmp/screen.xml
 adb shell cmd statusbar collapse
-sleep 1
+sleep 3
 echo 'Shade verified from launcher bar'
 # Choose a single shortcut and preserve the selection across window sizes.
 adb shell wm size 1600x1440

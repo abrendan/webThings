@@ -192,7 +192,10 @@ class HomeActivity : Activity() {
     private fun applyStatusBar(){
         // recreate() keeps the window, so showing the bar must be explicit too.
         if(androidBar){
-            if(android.os.Build.VERSION.SDK_INT>=30) window.insetsController?.show(WindowInsets.Type.statusBars())
+            if(android.os.Build.VERSION.SDK_INT>=30) window.insetsController?.apply {
+                systemBarsBehavior=WindowInsetsController.BEHAVIOR_DEFAULT
+                show(WindowInsets.Type.statusBars())
+            }
             else window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
             return
         }
@@ -214,7 +217,7 @@ class HomeActivity : Activity() {
     private fun shadeGesture(event:MotionEvent):Boolean {
         if(event.actionMasked==MotionEvent.ACTION_DOWN){
             val at=IntArray(2);bar.getLocationOnScreen(at)
-            shadeOpened=false;shadeArmed=!androidBar && event.rawY<at[1]+bar.height
+            shadeOpened=false;shadeArmed=event.rawY<at[1]+bar.height
             shadeX=event.rawX;shadeY=event.rawY
         }
         if(shadeArmed && event.actionMasked==MotionEvent.ACTION_MOVE){
