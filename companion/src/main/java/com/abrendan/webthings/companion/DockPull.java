@@ -7,11 +7,18 @@ import android.util.DisplayMetrics;
 import android.view.MotionEvent;
 
 /** Only the already-claimed Quickstep upward gesture participates. Communicate
- * one of five dock slots, not input events, to the foreground dock renderer. */
+ * bounded pull progress and dock selection, not input events, to webThings. */
 final class DockPull {
     private final Session session;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private boolean showing,pending;
+    private boolean showing,pending,direct;
+    boolean direct(){return direct;}
+    private int distance(float up){return Math.max(0,Math.min(512,Math.round(up/session.metrics().density)));}
+    // Only the first move that Quickstep itself claimed may choose the axis.
+    boolean begin(float dx,float up){
+        if(!session.direct || up<=Math.abs(dx)*1.25f || !session.active())return false;
+        direct=session.send(5,distance(up));return direct;
+    }
     private int slot=-1,pose;
     private float anchor;
     private final Runnable pause=this::show;
@@ -32,16 +39,20 @@ final class DockPull {
                         | Math.max(0,Math.min(255,(int)(up/dm.density)));
                 if(showing){if(slot!=index || pose!=nextPose){slot=index;pose=nextPose;session.send(2,index,pose);}break;}
                 pose=nextPose;
-                if(index<0 || up<26*dm.density || up>Math.min(dm.heightPixels*.25f,104*dm.density) || Math.abs(e.getX()-down.x)>up){cancel();break;}
+                if(direct && !session.send(5,distance(up))){cancel();break;}
+                if(!session.wave || index<0 || up<19*dm.density || up>Math.min(dm.heightPixels*.32f,124*dm.density) || Math.abs(e.getX()-down.x)>up){
+                    handler.removeCallbacks(pause);pending=false;break;
+                }
                 slot=index;
                 if(!pending || Math.abs(up-anchor)>10*dm.density){
-                    handler.removeCallbacks(pause);pending=true;anchor=up;handler.postDelayed(pause,245);
+                    handler.removeCallbacks(pause);pending=true;anchor=up;handler.postDelayed(pause,190);
                 }
                 break;
             case MotionEvent.ACTION_UP:
                 if(showing && down.y-e.getY()<=18*session.metrics().density)slot=-1;
-                boolean handled=showing && session.active() && session.send(3,slot);
-                if(handled)showing=false;
+                boolean handled=session.active() && (showing ? session.send(3,slot)
+                        : direct && session.send(6,distance(down.y-e.getY())));
+                if(handled){showing=false;direct=false;}
                 cancel();return handled;
             default:cancel();
         }
@@ -49,7 +60,8 @@ final class DockPull {
     }
     void cancel(){
         handler.removeCallbacks(pause);pending=false;
-        if(showing)session.send(3,-1);
+        if(showing)session.send(3,-1);else if(direct)session.send(6,-1);
+        direct=false;
         showing=false;slot=-1;
     }
 }

@@ -15,3 +15,20 @@ internal data class PreviewFrame(val reason:String, val bytes:ByteArray=byteArra
         }
     }
 }
+
+// The first task may be listed before the Home transition has published its
+// snapshot. Only re-read Android's cache, never capture another foreground app.
+internal fun PreviewFrame.pendingHomeFrame()=bytes.isEmpty() && reason in setOf(
+    "No snapshot","Missing bitmap","Missing buffer","Buffer read failed","Encoding failed")
+
+internal fun retryHomeFrame(key:TaskKey,first:PreviewFrame,wait:(Long)->Unit,
+                           latest:()->TaskKey?,read:(Int)->PreviewFrame):PreviewFrame {
+    var result=first
+    for(delay in listOf(140L,330L,730L,1100L)){
+        if(!result.pendingHomeFrame())break
+        wait(delay)
+        if(latest()!=key)return PreviewFrame("Task changed")
+        result=read(key.number)
+    }
+    return result
+}

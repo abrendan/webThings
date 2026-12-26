@@ -110,12 +110,19 @@ object TaskReader {
             out.writeInt(items.size)
             items.forEach { out.writeInt(it.number); out.writeUTF(it.pkg) }
             out.flush()
+            var pending:PreviewFrame?=null
             for((index,item) in items.withIndex()){
-                var frame=loadPreview(item.number)
-                if(index==0 && frame.reason=="No snapshot") {
-                    Thread.sleep(220); frame=loadPreview(item.number)
-                }
-                frame.write(out); out.flush()
+                val frame=loadPreview(item.number)
+                if(index==0 && frame.pendingHomeFrame()){
+                    pending=frame
+                    PreviewFrame("Loading").write(out)
+                }else frame.write(out)
+                out.flush()
+            }
+            pending?.let {first->
+                retryHomeFrame(items.first(),first,{Thread.sleep(it)},
+                    {tasks(user).firstOrNull()},::loadPreview).write(out)
+                out.flush()
             }
         } else {
             val target=TaskKey(request.readInt(),request.readUTF())

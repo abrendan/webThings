@@ -90,7 +90,7 @@ class HomeActivity : Activity() {
             }
         }.apply {
             text="webThings ▾";gravity=Gravity.CENTER;typeface=Typeface.DEFAULT_BOLD
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,14f);setTextColor(Color.WHITE)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,12f);setTextColor(Color.WHITE)
             maxLines=1;ellipsize=null;includeFontPadding=false
             background=glass(0xff424446,0xff080809,10);tap {options()}
         }
@@ -267,7 +267,7 @@ class HomeActivity : Activity() {
         super.onResume(); clearOpening();foreground=true;WaveService.visibility(true)
         if(HomeHandoff.drawer){HomeHandoff.drawer=false;show(true)}
         if(setup){setup=false;plusGuide()}
-        centerNew=true;entering=!nativeLanding
+        centerNew=true;entering=!nativeLanding && !HomeHandoff.pending
         val returning=HomeHandoff.take()
         if(returning!=null && !locked && rootEnabled && mode==Mode.PLUS && !drawer){
             entering=false
@@ -350,6 +350,12 @@ class HomeActivity : Activity() {
             if(enabled){
                 options.add(Option("Check connection"){updateTarget();service.companionLink.connect();companionGuide()})
                 val native=prefs.getBoolean("nativeRecents",true)
+                if(native){
+                    val direct=prefs.getBoolean("directPull",true)
+                    options.add(Option(if(direct)"Use system motion" else "Use direct pull"){
+                        prefs.edit().putBoolean("directPull",!direct).apply();service.companionLink.connect();companionGuide()
+                    })
+                }
                 options.add(Option(if(native)"Use Android Recents" else "Use webThings cards"){
                     prefs.edit().putBoolean("nativeRecents",!native).apply();service.companionLink.connect();companionGuide()
                 })
@@ -360,7 +366,7 @@ class HomeActivity : Activity() {
         options.add(Option("Root+ setup"){plusGuide()})
         panels.guide("Companion",listOf("Experimental · $status" to "Android 14 targets Zinwa Q25. Android 17 targets Zinwa P26. Physical device testing is pending. Other Launcher3 builds may not match.",
             "1 · Prepare" to "Set webThings as Home. Use LSPosed with modern API 101 or later. Enable the matching companion for com.android.launcher3 only. Restart the phone.",
-            "2 · Connect" to "Update both APKs, restart, then connect. Bottom swipe targets cards directly. Recents fallback returns to cards if stock Overview opens. Pause low for Wave; pull past a quarter screen for cards. Only listed features matched this launcher.",
+            "2 · Connect" to "Update both APKs, restart, then connect. Direct pull lets webThings control movement after Android recognizes the swipe. Enable Pull for cards and Wave Launcher in Gestures. Pull up a little, pause for Wave, then slide across and release. Use system motion to revert. Recents fallback alone cannot replace the animation.",
             "Recovery" to "Disconnect here or switch to Root or Normal. If navigation fails, disable the companion in LSPosed and reboot. Never enable it for SystemUI or Android Framework."),options)
         if(service?.companionLink?.state=="Checking…")stage.postDelayed({if(panels.pageTitle=="Companion" && foreground && !isDestroyed)companionGuide()},3000)
     }
@@ -461,7 +467,9 @@ class HomeActivity : Activity() {
                     if(app!=null) image.bindIcon(app,dp(64)) else image.setImageDrawable(packageManager.defaultActivityIcon)
                 }
             }
-            if(entering && tasks.getOrNull(card)?.status?.let {it!="Loading"}==true && !drawer && !panels.visible && !tracking && !pendingTask){
+            // Don't replay a Home animation when the late bitmap arrives.
+            if(result.firstOrNull()?.status=="Loading")entering=false
+            if(entering && tasks.getOrNull(card)?.image!=null && !drawer && !panels.visible && !tracking && !pendingTask){
                 entering=false
                 deck.postOnAnimation {
                     if(!tracking && !drawer && !pendingTask && foreground && !panels.visible && motion==null){

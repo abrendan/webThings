@@ -31,7 +31,7 @@ internal class CompanionLink(private val service:WaveService){
         if(uid<0 || msg.sendingUid!=uid || !prefs.getBoolean("companion",false) || !prefs.getBoolean("plus",false))return@Handler true
         when(msg.what){
             1->if(msg.arg1==attempt){main.removeCallbacks(timeout);val bits=msg.arg2
-                val features=listOf("Bottom swipe","Home animation","Wave","Overview button","Recents fallback").filterIndexed {i,_->bits and (1 shl i)!=0}
+                val features=listOf("Bottom swipe","Home animation","Wave","Overview button","Recents fallback","Direct pull").filterIndexed {i,_->bits and (1 shl i)!=0}
                 active=bits==0 || features.isNotEmpty()
                 state=when {
                     bits==0->"Connected · update companion"
@@ -39,6 +39,7 @@ internal class CompanionLink(private val service:WaveService){
                     else->"Connected · "+features.joinToString(" · ")
                 }}
             2,3->if(active && msg.arg1 in -1..4)service.nativeWave(msg.what==3,msg.arg1,msg.arg2)
+            5,6->if(active && msg.arg1 in -1..512 && prefs.getBoolean("nativeRecents",true))service.nativePull(msg.what==6,msg.arg1)
             4->{active=false;uid=-1;state="Set webThings as Home"}
         };true
     })
@@ -58,6 +59,7 @@ internal class CompanionLink(private val service:WaveService){
             uid=info.uid;attempt++;active=false;state="Checking…"
             main.removeCallbacks(timeout);main.postDelayed(timeout,2800)
             broadcast(Intent().putExtra("peer",endpoint).putExtra("card",target).putExtra("attempt",attempt)
+                .putExtra("direct",prefs.getBoolean("HOME",true) && prefs.getBoolean("directPull",true))
                 .putExtra("wave",prefs.getBoolean("WAVE",true)).putExtra("recents",prefs.getBoolean("nativeRecents",true)))
         }catch(_:Exception){stop();state="Launcher unavailable"}
     }

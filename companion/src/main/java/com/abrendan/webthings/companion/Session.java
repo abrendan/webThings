@@ -19,7 +19,7 @@ final class Session extends BroadcastReceiver {
     private int uid=-1;
     private final Handler handler=new Handler(Looper.getMainLooper());
     final RectF card=new RectF();
-    boolean wave,recents;
+    boolean wave,recents,direct;
     void attach(Application context){
         if(host!=null)detach();
         host=context;context.registerReceiver(this,new IntentFilter(LINK),Context.RECEIVER_EXPORTED);
@@ -30,7 +30,7 @@ final class Session extends BroadcastReceiver {
     }
     private void clear(){
         if(peer!=null && death!=null)try {peer.getBinder().unlinkToDeath(death,0);}catch(RuntimeException ignored){}
-        peer=null;death=null;uid=-1;wave=false;recents=false;card.setEmpty();
+        peer=null;death=null;uid=-1;wave=false;recents=false;direct=false;card.setEmpty();
     }
     private boolean selected(int caller){
         if(host==null || caller<0)return false;
@@ -60,6 +60,7 @@ final class Session extends BroadcastReceiver {
                 && Float.isFinite(bounds.right) && Float.isFinite(bounds.bottom) && bounds.right<=16384 && bounds.bottom<=16384))return;
             clear();uid=sender;card.set(bounds);peer=remote;
             wave=intent.getBooleanExtra("wave",false);recents=intent.getBooleanExtra("recents",false);
+            direct=recents && intent.getBooleanExtra("direct",false);
             death=()->handler.post(()->{if(peer==remote)clear();});
             peer.getBinder().linkToDeath(death,0);
             peer.send(Message.obtain(null,1,intent.getIntExtra("attempt",0),256|features));

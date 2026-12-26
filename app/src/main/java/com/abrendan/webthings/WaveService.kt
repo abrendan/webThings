@@ -31,6 +31,7 @@ class WaveService:Service(){
     private var x=0f; private var y=0f; private var startX=0f;private var startY=0f
     private var pressed=false;private var wave=false;private var previewing=false
     private var holdY=0f
+    private var directPull=false
     private var frame:RootCard?=null
     private val up get()=startY-y
     private val height get()=resources.displayMetrics.heightPixels.toFloat()
@@ -85,7 +86,7 @@ class WaveService:Service(){
     private fun disable(reason:String){problem=reason;prefs.edit().putBoolean("plus",false).apply();hide();stopSelf()}
     override fun onDestroy(){companionLink.stop();if(instance===this)instance=null;unregisterReceiver(screen);hide();root.shutdown();super.onDestroy()}
     private fun cancel(){
-        grip.removeCallbacks(waveTimeout);frame=null;pressed=false;wave=false;previewing=false;grip.removeCallbacks(hold);root.cancel()
+        directPull=false;grip.removeCallbacks(waveTimeout);frame=null;pressed=false;wave=false;previewing=false;grip.removeCallbacks(hold);root.cancel()
         layer?.let {v-> v.animate().cancel();if(v.parent!=null)runCatching{wm.removeViewImmediate(v)}};layer=null
     }
     private fun showLayer():Boolean {
@@ -101,10 +102,45 @@ class WaveService:Service(){
         }
     }
     private val waveTimeout=Runnable {if(!pressed)cancel()}
+    // The companion sends only bounded progress, once Quickstep owns a vertical pull.
+    internal fun nativePull(release:Boolean,distanceDp:Int){
+        if(pressed || !available || homeVisible || locked)return
+        if(distanceDp<0){if(directPull)cancel();return}
+        val distance=distanceDp*density
+        val range=pullRange(height,density)
+        // A full bottom-edge swipe means Home, not the handle's long-pull drawer.
+        val action=pullAction(0f,distance,height,density){it==Shortcut.HOME && enabled(it)}
+        grip.removeCallbacks(waveTimeout)
+        if(!release){
+            if(!directPull){
+                cancel();directPull=true
+                if(!showLayer())return
+                root.execute("gesture",fail={if(directPull)layer?.fallback()}){cards->
+                    if(directPull && !locked && !homeVisible){frame=cards.firstOrNull();layer?.snapshot(frame)}
+                }
+            }
+            layer?.pull(distance,0f,action,range)
+            grip.postDelayed(waveTimeout,5000)
+            return
+        }
+        directPull=false;root.cancel()
+        val current=layer
+        val commit=action==Shortcut.HOME
+        current?.settle(commit)
+        if(commit){
+            // Allow Quickstep to finish its cancel before asking Android to show HOME.
+            grip.postOnAnimation {
+                if(!pressed && !locked && !homeVisible && layer===current && available && companionLink.active)
+                    home(false)
+            }
+        }
+        grip.postDelayed({if(layer===current)cancel()},if(commit)650L else 170L)
+    }
     internal fun nativeWave(release:Boolean,index:Int,pose:Int){
         if(pressed || !available || homeVisible || locked || !enabled(Shortcut.WAVE))return
         grip.removeCallbacks(waveTimeout)
         if(!release){
+            if(directPull){directPull=false;root.cancel();frame=null}
             if(!showLayer())return
             val w=resources.displayMetrics.widthPixels
             if(pose in 1..65535)layer?.wave(((pose shr 8)+.5f)*w/256f,(pose and 255)*density,index.takeIf {it>=0})
@@ -173,11 +209,13 @@ class WaveService:Service(){
 internal object HomeHandoff {
     private var frame:RootCard?=null
     var drawer=false
+    var pending=false
+        private set
     private val timer=Handler(Looper.getMainLooper())
     private val expire=Runnable {clear()}
     fun begin(openDrawer:Boolean,card:RootCard?){
-        clear();drawer=openDrawer;frame=card?.takeIf {it.image!=null};timer.postDelayed(expire,1100)
+        clear();pending=true;drawer=openDrawer;frame=card?.takeIf {it.image!=null};timer.postDelayed(expire,1100)
     }
     fun take():RootCard?=frame.also {clear()}
-    fun clear(){timer.removeCallbacks(expire);frame=null;drawer=false}
+    fun clear(){timer.removeCallbacks(expire);frame=null;drawer=false;pending=false}
 }

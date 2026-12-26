@@ -42,6 +42,7 @@ public final class CardTransition extends XposedModule {
         feature(1,()->installSwipe(cl));
         feature(2,()->installAnimation(cl));
         feature(4,()->installWave(cl));
+        if((session.features&4)!=0)session.features|=32;
         feature(8,()->installOverview(cl));
     }
     private interface Feature {void apply() throws ReflectiveOperationException;}
@@ -120,19 +121,52 @@ public final class CardTransition extends XposedModule {
         Field owned=consumer.getDeclaredField("mPassedPilferInputSlop");owned.setAccessible(true);
         Field origin=consumer.getDeclaredField("mDownPos");origin.setAccessible(true);
         DockPull pull=new DockPull(session);
+        // Only during the first claimed move, Quickstep may apply a shift before
+        // onMotionEvent returns. Keep its gesture bookkeeping, not that shift.
+        ThreadLocal<Object> claiming=new ThreadLocal<>();
+        try {
+            Field interaction=consumer.getDeclaredField("mInteractionHandler");interaction.setAccessible(true);
+            Method shift=cl.loadClass(QS+"SwipeUpAnimationLogic").getDeclaredMethod("updateDisplacement",float.class);
+            install(shift,chain->{
+                Object current=claiming.get();
+                if(current!=null && owned.getBoolean(current) && interaction.get(current)==chain.getThisObject())return null;
+                return chain.proceed();
+            });
+        }catch(ReflectiveOperationException | RuntimeException | LinkageError unavailable){ /* hand off after slop */ }
+
         install(consumer.getDeclaredMethod("onConsumerAboutToBeSwitched"),chain->{pull.cancel();return chain.proceed();});
-        install(consumer.getDeclaredMethod("onMotionEvent",MotionEvent.class),chain->{
+        Method motion=consumer.getDeclaredMethod("onMotionEvent",MotionEvent.class);
+        install(motion,chain->{
             MotionEvent event=(MotionEvent)chain.getArg(0);
-            if(!session.connected() || !session.wave || !owned.getBoolean(chain.getThisObject())
-                    || event.getPointerCount()!=1 || !event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)){
+            int action=event.getActionMasked();
+            Object source=chain.getThisObject();
+            if(!session.connected() || !(session.wave || session.direct) || event.getPointerCount()!=1
+                    || !event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)
+                    || (action!=MotionEvent.ACTION_MOVE && action!=MotionEvent.ACTION_UP)){
                 pull.cancel();return chain.proceed();
             }
-            PointF down=(PointF)origin.get(chain.getThisObject());
-            if(pull.consume(event,down)){
-                MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
-                try{return chain.proceed(new Object[]{cancel});}finally{cancel.recycle();}
+            PointF down=(PointF)origin.get(source);
+            if(!owned.getBoolean(source)){
+                // Android decides ownership, handles exclusion zones and checks slop.
+                // Arm Wave on that very move: a stationary finger sends no next event.
+                float up=down.y-event.getY(),dx=event.getX()-down.x;
+                boolean vertical=action==MotionEvent.ACTION_MOVE && session.direct && up>Math.abs(dx)*1.25f;
+                if(vertical)claiming.set(source);
+                Object result;
+                try{result=chain.proceed();}finally{if(vertical)claiming.remove();}
+                if(action==MotionEvent.ACTION_MOVE && owned.getBoolean(source)){
+                    pull.begin(event.getX()-down.x,down.y-event.getY());
+                    if(session.wave || pull.direct())pull.consume(event,down);
+                }
+                return result;
             }
-            return chain.proceed();
+            if(!session.wave && !pull.direct())return chain.proceed();
+            boolean handled=pull.consume(event,down);
+            // Don't advance the system Recents transform underneath the webThings layer.
+            if(action==MotionEvent.ACTION_MOVE && pull.direct())return null;
+            if(!handled)return chain.proceed();
+            MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
+            try{return chain.proceed(new Object[]{cancel});}finally{cancel.recycle();}
         });
     }
 }

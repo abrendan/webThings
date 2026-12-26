@@ -49,7 +49,7 @@ class WaveCheck:Instrumentation(){
             check(prefs.all.none {it.key.startsWith("icon:")})
             click("Toggle launcher");Thread.sleep(400)
             val title=find {it is TextView && it.text.toString()=="webThings ▾"} as TextView
-            runOnMainSync {check(title.layout.getEllipsisCount(0)==0 && title.layout.getLineEnd(0)==title.text.length)}
+            runOnMainSync {check(title.textSize<=12.1f*home.resources.displayMetrics.density && title.layout.getEllipsisCount(0)==0 && title.layout.getLineEnd(0)==title.text.length)}
             // Simulate Quickstep's v1 callback, including its correlation token.
             val token=ParcelUuid(java.util.UUID.randomUUID())
             val target=android.graphics.RectF(60f,80f,600f,650f)

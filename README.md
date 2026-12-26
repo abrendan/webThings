@@ -22,7 +22,7 @@ Open webThings, tap **webThings → Settings → Default home app**, and select 
 
 Design references: the supplied Palm Pre photos and [Ars Technica’s webOS review](https://arstechnica.com/gadgets/2009/06/ars-palm-pre-review). Original wallpaper and launcher artwork. Not affiliated with Palm.
 
-## Modes · 1.4.4
+## Modes · 1.4.5
 
 Open **webThings → Settings → Launcher mode**. Normal uses local shortcuts. Root requires an already-rooted Android 12+ device. Approve the prompt in your superuser manager. Only grant access to builds you trust. Return to Normal to stop using root, and revoke permission separately in the manager if desired.
 
@@ -42,7 +42,7 @@ Normal and Root do not require any module. The regular APK works on stock firmwa
 
 1. Make webThings the default Home app and start Root+. Check that regular navigation works first.
 2. With an existing [LSPosed](https://github.com/LSPosed/LSPosed) installation supporting modern API 101, install only `webThings-rootplus-a14.apk` on Android 14 or `webThings-rootplus-a17.apk` on Android 17. These are optional APKs, not flashable ZIPs.
-3. Enable the companion only for the preinstalled `com.android.launcher3` app. Restart the phone. In **Root+ setup → LSPosed companion**, tap **Connect module**. Update both APKs together and reboot. Installed does not mean connected. Check the list of independently detected features: **Bottom swipe** redirects the gesture directly. **Recents fallback** returns from a focused Launcher3 Overview to webThings when that direct route is unavailable. A brief system transition may remain. Pause low for Wave, or swipe beyond a quarter of the display and hold for cards. If the build is unsupported use the regular handle.
+3. Enable the companion only for the preinstalled `com.android.launcher3` app. Restart the phone. In **Root+ setup → LSPosed companion**, tap **Connect module**. Update both APKs together and reboot. Installed does not mean connected. Check the list of independently detected features: **Bottom swipe** redirects the gesture directly. **Recents fallback** returns from a focused Launcher3 Overview to webThings when that direct route is unavailable. A brief system transition may remain. **Direct pull** hands off vertical movement after Quickstep recognizes the swipe. A short pause low opens Wave; swipe through and release for cards. Horizontal quick switching stays with Android. Choose **Use system motion** to revert. If the build is unsupported use the regular handle.
 4. On matching Quickstep builds this changes the animated task's destination and fade, selects the Home card deck instead of the stock Overview gesture target, and handles Wave on a paused short system swipe. The OS still owns live transitions; idle cards are still images, not interactive app surfaces. Quick switching stays with Android. No SystemUI or framework scope is needed.
 5. To return to stock gestures disconnect in settings, change modes or disable the companion in LSPosed and reboot. **Use Android Recents** keeps the animation change without replacing Overview. Keep access to your root manager's recovery options before testing.
 
