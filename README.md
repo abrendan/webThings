@@ -34,6 +34,10 @@ In Normal mode a card shows the app's icon. With root access, cards show Android
 
 Prefer shortcuts instead of cards? In Normal mode, tap **Settings → Home screen** to switch to **App grid**. Pick **Choose home apps** to select your shortcuts, or hold an app in the drawer to add it to Home. **Grid columns** adjusts the spacing. Swipe sideways for more pages. Switching to Root or Root+ brings cards back without erasing the grid.
 
+<div align="center">
+<img src="docs/screenshots/grid.png" width="300" alt="App grid on the home screen">
+</div>
+
 Swipe down once from the top edge for Android’s notification shade.
 
 ## Launcher and dock
@@ -73,6 +77,9 @@ A backup holds your dock, custom icons, wallpaper and preferences, so keep it pr
 webThings is designed with square keyboard phones such as the Zinwa Q25 in mind, and adapts to other shapes. On a tablet or an unfolded phone with at least 600 dp on both sides, the TouchPad-inspired layout adds a centered search field, a wider card view, a six-icon dock and a denser launcher. The blue Prism wallpaper appears by default on large screens unless you’ve chosen another wallpaper. Fold back to the cover display for the compact layout.
 
 <div align="center">
+<img src="docs/screenshots/tablet-cards.png" width="390" alt="Tablet layout with cards">
+<img src="docs/screenshots/tablet-launcher.png" width="390" alt="Tablet app launcher">
+<br>
 <img src="docs/screenshots/tall-home.png" width="230" alt="Home screen on a tall phone">
 <img src="docs/screenshots/tall-launcher.png" width="230" alt="App launcher on a tall phone">
 </div>
@@ -126,6 +133,10 @@ bash gradlew :app:assembleFullDebug
 ```
 
 Use `assembleLiteDebug` or `assemblePlayDebug` for the other editions.
+
+## License
+
+Copyright © 2026 abrendan. webThings is free software under the [GNU General Public License v3.0](LICENSE). It comes with no warranty.
 
 ---
 
