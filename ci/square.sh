@@ -8,9 +8,15 @@ adb shell input keyevent 82
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -W -n com.abrendan.webthings/.HomeActivity
 screen() {
-  sleep 1
-  adb shell uiautomator dump /sdcard/view.xml >/dev/null
-  adb exec-out cat /sdcard/view.xml > /tmp/screen.xml
+  # Android can briefly lose its accessibility root on display resize.
+  for attempt in 1 2 3 4; do
+    sleep 1
+    adb shell rm -f /sdcard/view.xml
+    if adb shell uiautomator dump /sdcard/view.xml >/dev/null &&
+       adb exec-out cat /sdcard/view.xml > /tmp/screen.xml &&
+       grep -q '</hierarchy>' /tmp/screen.xml; then return 0; fi
+  done
+  echo 'No fresh window tree after resize' >&2;return 1
 }
 locate() {
   python3 - "$1" <<'PY'
