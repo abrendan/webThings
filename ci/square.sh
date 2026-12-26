@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+[[ $(adb shell getprop ro.kernel.qemu | tr -d "\r") == 1 ]]
 adb shell wm size 720x720
 adb shell wm density 320
 adb shell settings put system font_scale 1.05
@@ -77,3 +78,9 @@ subprocess.run(['adb','shell','am','start','-W','-n','com.abrendan.webthings/.Ho
 import time;time.sleep(1)
 invoke('list')
 PY
+# Run the gesture UI test only on a fresh, disposable emulator.
+adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell appops set com.abrendan.webthings SYSTEM_ALERT_WINDOW allow
+adb shell pm grant com.abrendan.webthings android.permission.POST_NOTIFICATIONS
+adb shell am instrument -w com.abrendan.webthings.test/com.abrendan.webthings.WaveCheck | tee /tmp/wave-result
+grep -q WAVE_CHECK_OK /tmp/wave-result

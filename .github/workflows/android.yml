@@ -75,7 +75,7 @@ jobs:
       - name: Build test APK and enable emulator acceleration
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
-          bash gradlew --no-daemon :app:assembleDebug
+          bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2

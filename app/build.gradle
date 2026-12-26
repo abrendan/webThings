@@ -11,6 +11,7 @@ android {
         targetSdk 36
         versionCode 10
         versionName '1.4.0'
+        testInstrumentationRunner 'com.abrendan.webthings.WaveCheck'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

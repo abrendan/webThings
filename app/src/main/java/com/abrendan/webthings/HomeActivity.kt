@@ -29,6 +29,7 @@ class HomeActivity : Activity() {
     private lateinit var quickSearch:TextView
     private var stacked=false
     private lateinit var wall: ImageView
+    private lateinit var zoom:CardZoom
     private lateinit var stage: FrameLayout
     private lateinit var deck: FrameLayout
     private lateinit var tray: FrameLayout
@@ -129,6 +130,7 @@ class HomeActivity : Activity() {
         tray.addView(handle,FrameLayout.LayoutParams(dp(48),dp(18),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         panels=LauncherPanels(this,screen)
         dockDrag=DockDrag(screen,dock)
+        zoom=CardZoom(this);root.addView(zoom,match,match)
         setContentView(root)
         if(android.os.Build.VERSION.SDK_INT>=30) {
             window.insetsController?.apply {
@@ -225,7 +227,7 @@ class HomeActivity : Activity() {
     override fun onPause(){super.onPause();WaveService.visibility(false)}
     override fun onStop() {
         foreground=false
-        dockDrag.cancel()
+        zoom.clear();dockDrag.cancel()
         if(panels.overview) panels.hide()
         if(rootEnabled && !pendingTask && !checking) root.cancel()
         allTasks=emptyList();tasks=emptyList()
@@ -233,7 +235,7 @@ class HomeActivity : Activity() {
         super.onStop()
     }
     private fun normalMode(message:String){
-        stopPlus();requested=Mode.NORMAL;root.cancel(); rootEnabled=false; checking=false; pendingTask=false
+        stopMotion();zoom.clear();stopPlus();requested=Mode.NORMAL;root.cancel(); rootEnabled=false; checking=false; pendingTask=false
         prefs.edit().putBoolean("root",false).apply()
         allTasks=emptyList();tasks=emptyList(); card=0; render()
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -403,9 +405,17 @@ class HomeActivity : Activity() {
         expansion=fraction.coerceIn(0f,1f)
         val pose=cardPose(0f,stage.width,stage.height,1,stacked)
         val rest=1-expansion
-        panel.translationX=pose.x*rest;panel.translationY=pose.y*rest;panel.rotation=pose.rotation*rest
-        panel.scaleX=rest+expansion*stage.width/panel.width
-        panel.scaleY=rest+expansion*stage.height/panel.height
+        val photo=panel.findViewWithTag<ImageView>("preview")
+        val frame=tasks.getOrNull(card)?.image
+        if(rootEnabled && frame!=null && photo!=null && android.os.Build.VERSION.SDK_INT>=31){
+            if(expansion>0f)zoom.show(frame,photo,pose.rotation,expansion) else zoom.clear()
+            panel.alpha=rest
+        }else{
+            zoom.clear()
+            panel.translationX=pose.x*rest;panel.translationY=pose.y*rest;panel.rotation=pose.rotation*rest
+            panel.scaleX=rest+expansion*stage.width/panel.width
+            panel.scaleY=rest+expansion*stage.height/panel.height
+        }
         panel.translationZ=dp(12)*expansion
         for(i in 0 until deck.childCount){
             val v=deck.getChildAt(i);if(v===panel)continue
@@ -738,7 +748,7 @@ class HomeActivity : Activity() {
             offset(0f,true)
     }
     private fun renderCards() {
-            expansion=0f;dock.alpha=1f
+            zoom.clear();expansion=0f;dock.alpha=1f
             if(!drawer){quickSearch.alpha=1f;wall.scaleX=1f;wall.scaleY=1f}
             deck.removeAllViews()
             val sizing=Layout(stage.width,stage.height,density)
@@ -901,6 +911,7 @@ class HomeActivity : Activity() {
                 dockDrag.handle(event);return true
             }
         }
+        if(pendingTask && expansion>0f)return true
         if(panels.visible) return super.dispatchTouchEvent(event)
         val x=event.rawX; val y=event.rawY
         if(event.actionMasked==MotionEvent.ACTION_DOWN) {

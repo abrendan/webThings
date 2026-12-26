@@ -1,0 +1,70 @@
+package com.abrendan.webthings
+
+import android.app.Instrumentation
+import android.app.Activity
+import android.content.*
+import android.os.*
+import android.view.*
+import android.view.inspector.WindowInspector
+import android.widget.*
+
+/** Runs in the test APK only. Exercise the real foreground service and WindowManager
+ * independently of su; the helper's frame protocol is checked in square.sh. */
+class WaveCheck:Instrumentation(){
+    override fun onCreate(arguments:Bundle?){ super.onCreate(arguments);start() }
+    private fun views(view:View):List<View> = listOf(view) + if(view is ViewGroup)
+        (0 until view.childCount).flatMap {views(view.getChildAt(it))} else emptyList()
+    private fun find(predicate:(View)->Boolean):View? {
+        var result:View?=null
+        runOnMainSync {result=WindowInspector.getGlobalWindowViews().flatMap {views(it)}.firstOrNull {it.isShown && it.width>0 && predicate(it)}}
+        return result
+    }
+    private fun waitFor(name:String,condition:()->Boolean){
+        repeat(60){if(condition())return;Thread.sleep(100)}
+        error("Timeout: $name")
+    }
+    override fun onStart(){
+        val prefs=targetContext.getSharedPreferences("home",Context.MODE_PRIVATE)
+        val original=prefs.all
+        val service=Intent(targetContext,WaveService::class.java)
+        val result=runCatching {
+            val home=startActivitySync(Intent(targetContext,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            waitFor("home"){home.hasWindowFocus()}
+            // Only the throwaway emulator test profile is used. No root grants or device changes.
+            prefs.edit().putBoolean("root",true).putBoolean("plus",true).putBoolean("WAVE",true).putBoolean("HOME",false).putBoolean("DRAWER",false).commit()
+            runOnMainSync {home.startForegroundService(service)}
+            waitFor("foreground service"){WaveService.instance!=null}
+            check(find {it.contentDescription?.startsWith("webThings •")==true}==null)
+            runOnMainSync {WaveService.visibility(false)}
+            var handle:View?=null
+            waitFor("handle"){handle=find {it.contentDescription?.startsWith("webThings •")==true};handle!=null}
+            val xy=IntArray(2)
+            runOnMainSync {val v=checkNotNull(handle);v.getLocationOnScreen(xy);xy[0]+=v.width/2;xy[1]+=v.height/2}
+            val start=SystemClock.uptimeMillis()
+            fun send(action:Int,dx:Int,dy:Int){
+                val event=MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,(xy[0]+dx).toFloat(),(xy[1]+dy).toFloat(),0)
+                event.source=InputDevice.SOURCE_TOUCHSCREEN
+                sendPointerSync(event);event.recycle();Thread.sleep(40)
+            }
+            send(MotionEvent.ACTION_DOWN,0,0)
+            send(MotionEvent.ACTION_MOVE,0,-120)
+            waitFor("Wave icons"){find {it is ImageView && it.contentDescription=="Launcher"}!=null}
+            send(MotionEvent.ACTION_MOVE,272,-125)
+            waitFor("selected arrow"){find {it is TextView && it.text.toString()=="Launcher"}!=null}
+            send(MotionEvent.ACTION_MOVE,0,0);send(MotionEvent.ACTION_UP,0,0)
+            waitFor("cancel dock"){find {it is ImageView && it.contentDescription=="Launcher"}==null}
+            runOnMainSync {WaveService.visibility(true)}
+            waitFor("hidden handle"){find {it.contentDescription?.startsWith("webThings •")==true}==null}
+        }
+        targetContext.stopService(service)
+        val restore=prefs.edit()
+        for(key in listOf("root","plus","WAVE","HOME","DRAWER")){
+            val saved=original[key] as? Boolean
+            if(saved==null)restore.remove(key) else restore.putBoolean(key,saved)
+        }
+        restore.commit()
+        finish(if(result.isSuccess)Activity.RESULT_OK else Activity.RESULT_CANCELED,Bundle().apply {
+            putString("result",result.exceptionOrNull()?.stackTraceToString() ?: "WAVE_CHECK_OK")
+        })
+    }
+}
