@@ -9,8 +9,8 @@ android {
         applicationId 'com.abrendan.webthings'
         minSdk 26
         targetSdk 36
-        versionCode 19
-        versionName '1.6.0'
+        versionCode 20
+        versionName '1.6.1'
         testInstrumentationRunner 'com.abrendan.webthings.WaveCheck'
     }
     buildFeatures { buildConfig true }

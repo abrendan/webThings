@@ -72,7 +72,7 @@ class HomeActivity : Activity() {
         editingIcon=state?.getString("editingIcon")
         initializeEdition()
         stacked=prefs.getBoolean("stacked",false)
-        // Keep the real status bar: immersive mode consumes the first pull.
+        androidBar=prefs.getBoolean("androidStatusBar",false)
         if(android.os.Build.VERSION.SDK_INT>=30)window.setDecorFitsSystemWindows(false)
         window.statusBarColor=Color.BLACK
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -81,10 +81,10 @@ class HomeActivity : Activity() {
         root.setOnApplyWindowInsetsListener { _, i ->
             val cut=if(android.os.Build.VERSION.SDK_INT>=28) i.displayCutout else null
             val bottom=if(android.os.Build.VERSION.SDK_INT>=30) i.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.ime()).bottom else i.systemWindowInsetBottom
-            shell.setPadding(max(i.systemWindowInsetLeft,cut?.safeInsetLeft?:0),if(android.os.Build.VERSION.SDK_INT>=30)i.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top else 0,
+            shell.setPadding(max(i.systemWindowInsetLeft,cut?.safeInsetLeft?:0),if(androidBar && android.os.Build.VERSION.SDK_INT>=30)i.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top else cut?.safeInsetTop?:0,
                 max(i.systemWindowInsetRight,cut?.safeInsetRight?:0),bottom); i
         }
-        val bar = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        bar = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         // Size against the actual available width, not a previous autosize pass.
         menu = object:TextView(this){
             override fun onMeasure(widthMeasureSpec:Int,heightMeasureSpec:Int){
@@ -106,13 +106,20 @@ class HomeActivity : Activity() {
             setMargins(dp(7),dp(3),0,dp(4))
         })
         if(tablet){
+            val reserved=if(androidBar)230 else 330
             bar.addView(label("Just type…",15f).apply {
                 typeface=Typeface.create(Typeface.DEFAULT,Typeface.ITALIC);gravity=Gravity.CENTER_VERTICAL
                 setPadding(dp(16),0,dp(10),0);background=glass(0xff223b54,0xff112234,16)
                 setCompoundDrawablesWithIntrinsicBounds(0,0,android.R.drawable.ic_menu_search,0)
                 tap {toggleSearch()}
-            },FrameLayout.LayoutParams(min(dp(510),dp(resources.configuration.screenWidthDp-230)),dp(35),Gravity.CENTER))
-        }else{
+            },FrameLayout.LayoutParams(min(dp(510),dp(resources.configuration.screenWidthDp-reserved)),dp(35),Gravity.CENTER))
+        }
+        if(!androidBar){
+            // The webOS bar: clock (beside the indicators on tablets) and status.
+            val clock=TextClock(this).apply { gravity=Gravity.CENTER;textSize=15f;typeface=Typeface.DEFAULT_BOLD;setTextColor(Color.WHITE);format12Hour="h:mm";format24Hour="HH:mm" }
+            bar.addView(clock,FrameLayout.LayoutParams(wrap,match,if(tablet)Gravity.RIGHT else Gravity.CENTER).apply {if(tablet)rightMargin=dp(70)})
+            bar.addView(StatusStrip(this).apply { tap { options() } },FrameLayout.LayoutParams(dp(56),match,Gravity.RIGHT).apply {rightMargin=dp(6)})
+        }else if(!tablet){
             bar.addView(ImageView(this).apply {
                 contentDescription="Search apps";setImageResource(android.R.drawable.ic_menu_search);tap {toggleSearch()}
             },FrameLayout.LayoutParams(dp(44),match,Gravity.RIGHT))
@@ -173,9 +180,54 @@ class HomeActivity : Activity() {
         dockDrag=DockDrag(screen,dock)
         zoom=CardZoom(this);root.addView(zoom,match,match)
         setContentView(root)
+        applyStatusBar()
+        if(state?.getBoolean("openSettings")==true)root.post {settingsPage()}
         if (android.os.Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(0) { back() }
         drawDock()
         acceptHomeGesture(intent)
+    }
+    private var androidBar=false
+    private var reopenSettings=false
+    private lateinit var bar:FrameLayout
+    private fun applyStatusBar(){
+        if(androidBar)return
+        if(android.os.Build.VERSION.SDK_INT>=30) window.insetsController?.apply {
+            hide(WindowInsets.Type.statusBars())
+            systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+    }
+    override fun onWindowFocusChanged(hasFocus:Boolean){
+        super.onWindowFocusChanged(hasFocus)
+        if(hasFocus)applyStatusBar()
+    }
+    private var shadeArmed=false
+    private var shadeX=0f
+    private var shadeY=0f
+    /** With Android's bar hidden the first system pull only peeks it, so open the
+     * shade ourselves. Returns true once the rest of the pull belongs to it. */
+    private var shadeOpened=false
+    private fun shadeGesture(event:MotionEvent):Boolean {
+        if(event.actionMasked==MotionEvent.ACTION_DOWN){
+            val at=IntArray(2);bar.getLocationOnScreen(at)
+            shadeOpened=false;shadeArmed=!androidBar && event.rawY<at[1]+bar.height
+            shadeX=event.rawX;shadeY=event.rawY
+        }
+        if(shadeArmed && event.actionMasked==MotionEvent.ACTION_MOVE){
+            val dy=event.rawY-shadeY
+            if(event.pointerCount==1 && dy>dp(24) && dy>abs(event.rawX-shadeX)*1.5f){
+                shadeArmed=false;shadeOpened=true
+                val cancel=MotionEvent.obtain(event);cancel.action=MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(cancel);cancel.recycle()
+                openShade()
+            }
+        }
+        return shadeOpened
+    }
+    @android.annotation.SuppressLint("WrongConstant","PrivateApi")
+    private fun openShade(){
+        runCatching {
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(getSystemService("statusbar"))
+        }.onFailure {toast("Android blocked the notification shade. Choose the Android status bar in Settings.")}
     }
     private val backgrounds by lazy { WallpaperStore(this) }
     private var savingWallpaper=false
@@ -203,7 +255,7 @@ class HomeActivity : Activity() {
         }
     }
     private var editingIcon:String?=null
-    override fun onSaveInstanceState(out:Bundle){out.putString("editingIcon",editingIcon);super.onSaveInstanceState(out)}
+    override fun onSaveInstanceState(out:Bundle){out.putString("editingIcon",editingIcon);out.putBoolean("openSettings",reopenSettings);super.onSaveInstanceState(out)}
     @Deprecated("Framework photo picker callback")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
@@ -654,6 +706,10 @@ class HomeActivity : Activity() {
             },
             Option("Icon style",prefs.getString("styleName",null) ?: style) {iconChoices()},
             Option("Wallpaper",backgrounds.current) {wallpaperChoices()},
+            Option("Status bar",if(androidBar) "Android" else "webOS") {
+                prefs.edit().putBoolean("androidStatusBar",!androidBar).apply()
+                reopenSettings=true;recreate()
+            },
             Option("Reset dock") {
                 panels.dockAction("Restore the four original dock shortcuts?", "Reset dock") {
                     saveSlots(DockSlots.defaults);toast("Dock restored")
@@ -1178,6 +1234,7 @@ class HomeActivity : Activity() {
     private var velocity:VelocityTracker?=null
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if(opening!=null || closing)return true
+        if(shadeGesture(event))return true
         if(dockDrag.active){
             if(event.actionMasked==MotionEvent.ACTION_DOWN) dockDrag.cancel()
             else {

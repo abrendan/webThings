@@ -142,6 +142,37 @@ screen
 grep -Eq 'com.android.systemui:id/(notification_stack_scroller|quick_settings_panel|qs_frame|notification_panel|qs_header|qs_container)' /tmp/screen.xml
 adb shell cmd statusbar collapse
 sleep 1
+echo 'Shade verified with webOS bar'
+# The Android bar option must apply in place and keep the one-pull shade.
+tap 'webThings ▾'
+tap 'Settings'
+tap 'Status bar'
+sleep 2
+screen
+locate 'Android'
+tap 'Done'
+screen
+locate 'Search apps'
+adb shell input swipe 320 1 320 640 410
+screen
+grep -Eq 'com.android.systemui:id/(notification_stack_scroller|quick_settings_panel|qs_frame|notification_panel|qs_header|qs_container)' /tmp/screen.xml
+adb shell cmd statusbar collapse
+sleep 1
+echo 'Shade verified with Android bar'
+tap 'webThings ▾'
+tap 'Settings'
+tap 'Status bar'
+sleep 2
+tap 'Done'
+screen
+if grep -Fq 'Search apps' /tmp/screen.xml; then exit 1; fi
+# A pull starting on the launcher bar, below the screen edge, also works.
+adb shell input swipe 360 30 360 500 300
+screen
+grep -Eq 'com.android.systemui:id/(notification_stack_scroller|quick_settings_panel|qs_frame|notification_panel|qs_header|qs_container)' /tmp/screen.xml
+adb shell cmd statusbar collapse
+sleep 1
+echo 'Shade verified from launcher bar'
 # Choose a single shortcut and preserve the selection across window sizes.
 adb shell wm size 1600x1440
 sleep 3

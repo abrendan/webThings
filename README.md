@@ -38,7 +38,7 @@ Prefer shortcuts instead of cards? In Normal mode, tap **Settings → Home scree
 <img src="docs/screenshots/grid.png" width="300" alt="App grid on the home screen">
 </div>
 
-Swipe down once from the top edge for Android’s notification shade.
+webThings draws its own webOS-style status bar. Swipe down once from the top for Android’s notification shade. If you prefer Android’s status bar, switch under **Settings → Status bar**.
 
 ## Launcher and dock
 
