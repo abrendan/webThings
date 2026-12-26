@@ -65,6 +65,7 @@ class HomeActivity : Activity() {
     }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        editingIcon=state?.getString("editingIcon")
         stacked=prefs.getBoolean("stacked",false)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val shell = row().apply { orientation = LinearLayout.VERTICAL }
@@ -76,11 +77,22 @@ class HomeActivity : Activity() {
                 max(i.systemWindowInsetRight,cut?.safeInsetRight?:0),bottom); i
         }
         val bar = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        menu = label("webThings ▾",14f).apply {
-            background=glass(0xff424446,0xff080809,10);setPadding(dp(11),0,dp(11),0)
-            maxWidth=dp((resources.configuration.screenWidthDp/2-38).coerceAtLeast(70))
-            if(android.os.Build.VERSION.SDK_INT>=26)setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP)
-            tap { options() }
+        // Size against the actual available width, not a previous autosize pass.
+        menu = object:TextView(this){
+            override fun onMeasure(widthMeasureSpec:Int,heightMeasureSpec:Int){
+                val room=(MeasureSpec.getSize(widthMeasureSpec)/2-dp(35)).coerceAtLeast(dp(46))
+                val pad=min(dp(10),room/12)
+                setPadding(pad,0,pad,0)
+                paint.textScaleX=1f
+                val natural=paint.measureText(text.toString()).coerceAtLeast(1f)
+                paint.textScaleX=min(1f,(room-2*pad-3)/natural)
+                super.onMeasure(MeasureSpec.makeMeasureSpec(min(room,ceil(natural).toInt()+2*pad+3),MeasureSpec.EXACTLY),heightMeasureSpec)
+            }
+        }.apply {
+            text="webThings ▾";gravity=Gravity.CENTER;typeface=Typeface.DEFAULT_BOLD
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,14f);setTextColor(Color.WHITE)
+            maxLines=1;ellipsize=null;includeFontPadding=false
+            background=glass(0xff424446,0xff080809,10);tap {options()}
         }
         bar.addView(menu,FrameLayout.LayoutParams(wrap,match,Gravity.LEFT or Gravity.CENTER_VERTICAL).apply {
             setMargins(dp(7),dp(3),0,dp(4))
@@ -170,9 +182,20 @@ class HomeActivity : Activity() {
             }
         }
     }
+    private var editingIcon:String?=null
+    override fun onSaveInstanceState(out:Bundle){out.putString("editingIcon",editingIcon);super.onSaveInstanceState(out)}
     @Deprecated("Framework photo picker callback")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==132){
+            val id=editingIcon ?: return;editingIcon=null
+            if(resultCode!=RESULT_OK)return
+            val uri=data?.data ?: return
+            loader.execute {
+                val ok=runCatching {AppIcons.savePhoto(applicationContext,id,uri)}.isSuccess
+                runOnUiThread {if(!isDestroyed){if(ok)refreshIcons() else toast("Could not read this image")}}
+            };return
+        }
         if(requestCode!=131 || resultCode!=RESULT_OK) return
         val uri=data?.data ?: return
         loader.execute {
@@ -337,7 +360,7 @@ class HomeActivity : Activity() {
         options.add(Option("Root+ setup"){plusGuide()})
         panels.guide("Companion",listOf("Experimental · $status" to "Android 14 targets Zinwa Q25. Android 17 targets Zinwa P26. Physical device testing is pending. Other Launcher3 builds may not match.",
             "1 · Prepare" to "Set webThings as Home. Use LSPosed with modern API 101 or later. Enable the matching companion for com.android.launcher3 only. Restart the phone.",
-            "2 · Connect" to "Update both APKs, restart, then connect. Bottom swipe means swipe-and-hold can open cards instead of Recents. Pause low for Wave; pull past a quarter screen for cards. Only listed features matched this launcher.",
+            "2 · Connect" to "Update both APKs, restart, then connect. Bottom swipe targets cards directly. Recents fallback returns to cards if stock Overview opens. Pause low for Wave; pull past a quarter screen for cards. Only listed features matched this launcher.",
             "Recovery" to "Disconnect here or switch to Root or Normal. If navigation fails, disable the companion in LSPosed and reboot. Never enable it for SystemUI or Android Framework."),options)
         if(service?.companionLink?.state=="Checking…")stage.postDelayed({if(panels.pageTitle=="Companion" && foreground && !isDestroyed)companionGuide()},3000)
     }
@@ -742,8 +765,21 @@ class HomeActivity : Activity() {
         tracking=false;velocity?.recycle();velocity=null;lastTap=-1000L
         dockDrag.begin(icon,x0,y0){ dest -> if(dest==null) onHold() else place(item,from,dest) }
     }
+    private fun refreshIcons(){panels.hide();prepared=false;drawDock();render()}
+    private fun editIcon(app:Entry){
+        fun select(value:String?){AppIcons.set(this,app.id,value);refreshIcons()}
+        val choices=Motif.entries.map {kind->
+            val image=ImageView(this).apply {setImageBitmap(glassworks.draw(kind,dp(56),app.id){app.info.loadIcon(packageManager)})}
+            Tile(kind.name.lowercase().replaceFirstChar {it.uppercase()},image){select(kind.name)}
+        }
+        panels.editIcon(app.label,AppIcons.choice(this,app.id),choices,{
+            editingIcon=app.id
+            try {startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),132)}
+            catch(_:ActivityNotFoundException){editingIcon=null;toast("No image picker installed")}
+        },{select("original")},{select(null)})
+    }
     private fun pin(app:Entry){
-        panels.menu(List(4){ i->Option("Dock · ${i+1}"){place(app.id,null,i)} } +
+        panels.menu(listOf(Option("Change icon"){editIcon(app)})+List(4){ i->Option("Dock · ${i+1}"){place(app.id,null,i)} } +
             Option("App info"){open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:${app.info.activityInfo.packageName}")))})
     }
     private val glassworks = Glassworks()
@@ -788,6 +824,7 @@ class HomeActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
     private fun ImageView.bindIcon(entry:Entry, size:Int, slot:Int?=null) {
+        AppIcons.drawable(this@HomeActivity,entry.id,size,glassworks){entry.info.loadIcon(packageManager)}?.let {setImageDrawable(it);return}
         pack?.icon(entry.id)?.let {setImageDrawable(it);return}
         val motif=Motif.select(themed,entry.info.activityInfo.packageName,entry.label,slot)
         if(motif==null) setImageDrawable(entry.info.loadIcon(packageManager))
@@ -830,7 +867,7 @@ class HomeActivity : Activity() {
                     }
                     frame.setOnLongClickListener {
                         holdShortcut(image,item,i){
-                            panels.dockAction("Remove $name from the dock?", "Delete") {
+                            panels.dockAction(name,"Delete",change=target?.let {app->{editIcon(app)}}){
                                 saveSlots(slots().toMutableList().apply { this[i]=DockSlots.EMPTY })
                             }
                         };true

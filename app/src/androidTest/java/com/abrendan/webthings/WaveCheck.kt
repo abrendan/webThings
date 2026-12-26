@@ -31,6 +31,25 @@ class WaveCheck:Instrumentation(){
             val home=startActivitySync(Intent(targetContext,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             waitFor("home"){home.hasWindowFocus()}
             com.abrendan.webthings.companion.checkLink(home.application)
+            fun click(label:String){
+                var button:View?=null
+                waitFor(label){button=find {it.contentDescription==label || it is TextView && it.text.toString()==label};button!=null}
+                runOnMainSync {check(checkNotNull(button).performClick())}
+            }
+            fun changeIcon(label:String){
+                var cell:View?=null
+                waitFor("app icon"){cell=find {it.parent is GridLayout && it.isLongClickable};cell!=null}
+                runOnMainSync {check(checkNotNull(cell).performLongClick())}
+                click("Change icon");click(label)
+            }
+            click("Toggle launcher");Thread.sleep(400)
+            changeIcon("Camera")
+            check(prefs.all.any {it.key.startsWith("icon:") && it.value=="CAMERA"})
+            changeIcon("Use launcher style")
+            check(prefs.all.none {it.key.startsWith("icon:")})
+            click("Toggle launcher");Thread.sleep(400)
+            val title=find {it is TextView && it.text.toString()=="webThings ▾"} as TextView
+            runOnMainSync {check(title.layout.getEllipsisCount(0)==0 && title.layout.getLineEnd(0)==title.text.length)}
             // Simulate Quickstep's v1 callback, including its correlation token.
             val token=ParcelUuid(java.util.UUID.randomUUID())
             val target=android.graphics.RectF(60f,80f,600f,650f)
@@ -77,6 +96,7 @@ class WaveCheck:Instrumentation(){
             runOnMainSync {WaveService.visibility(true)}
             waitFor("hidden handle"){find {it.contentDescription?.startsWith("webThings •")==true}==null}
             val oldY=xy[1]
+            check(checkNotNull(handle).height<=18*home.resources.displayMetrics.density)
             prefs.edit().putBoolean("HINT",false).putBoolean("RAISE",true).commit()
             runOnMainSync {WaveService.visibility(false)}
             waitFor("invisible touch zone"){handle=find {it.contentDescription?.startsWith("webThings •")==true};handle!=null}

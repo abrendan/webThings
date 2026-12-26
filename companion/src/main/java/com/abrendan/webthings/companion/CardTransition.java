@@ -33,7 +33,9 @@ public final class CardTransition extends XposedModule {
             install(android.app.Instrumentation.class.getDeclaredMethod("callApplicationOnCreate",Application.class),chain->{
                 Object result=chain.proceed();
                 Application app=(Application)chain.getArg(0);
-                if(HOST.equals(app.getPackageName()))session.attach(app);
+                if(HOST.equals(app.getPackageName())){
+                    session.attach(app);OverviewFallback.register(app,session);
+                }
                 return result;
             });
         }catch(ReflectiveOperationException | RuntimeException | LinkageError unavailable){return;}
@@ -57,6 +59,12 @@ public final class CardTransition extends XposedModule {
                     : handler.getDeclaredMethod("calculateEndTarget",PointF.class,float.class,boolean.class,boolean.class,boolean.class);
             Class<?> target=cl.loadClass(QS+"GestureState$GestureEndTarget");
             if(end.getReturnType()!=target)throw new NoSuchMethodException();
+            // ART can inline the private decision into this one gesture caller.
+            try {
+                Method caller=A14 ? handler.getDeclaredMethod("handleNormalGestureEnd",float.class,boolean.class,PointF.class,boolean.class)
+                        : handler.getDeclaredMethod("handleNormalGestureEnd",float.class,boolean.class,PointF.class,boolean.class,boolean.class);
+                deoptimize(caller);
+            }catch(NoSuchMethodException | RuntimeException ignored){ /* standard hook still applies */ }
             Object recents=target.getField("RECENTS").get(null),home=target.getField("HOME").get(null);
             install(end,chain->{
                 Object original=chain.proceed();

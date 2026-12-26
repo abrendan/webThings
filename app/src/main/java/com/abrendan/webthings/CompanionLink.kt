@@ -31,7 +31,7 @@ internal class CompanionLink(private val service:WaveService){
         if(uid<0 || msg.sendingUid!=uid || !prefs.getBoolean("companion",false) || !prefs.getBoolean("plus",false))return@Handler true
         when(msg.what){
             1->if(msg.arg1==attempt){main.removeCallbacks(timeout);val bits=msg.arg2
-                val features=listOf("Bottom swipe","Home animation","Wave","Overview button").filterIndexed {i,_->bits and (1 shl i)!=0}
+                val features=listOf("Bottom swipe","Home animation","Wave","Overview button","Recents fallback").filterIndexed {i,_->bits and (1 shl i)!=0}
                 active=bits==0 || features.isNotEmpty()
                 state=when {
                     bits==0->"Connected · update companion"

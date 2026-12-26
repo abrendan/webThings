@@ -25,6 +25,7 @@ internal class WaveLayer(c:Context):FrameLayout(c){
     private var image=false
     private var amount=0f
     private var horizontal=0f
+    private val ribbon=WaveRibbon(c)
     private var hasWave=false
     private var hasLabel=false
     private var selected:Int?=null
@@ -83,7 +84,7 @@ internal class WaveLayer(c:Context):FrameLayout(c){
         }
     }
     private fun buildDock(){
-        hasWave=true;fallback();setBackgroundColor(0x53000000)
+        hasWave=true;fallback();setBackgroundColor(0x30000000);addView(ribbon,2,LayoutParams(-1,-1))
         val side=min(dp(58),resources.displayMetrics.widthPixels/6)
         val defaults=listOf(Intent(Intent.ACTION_DIAL))+listOf(Intent.CATEGORY_APP_CONTACTS,Intent.CATEGORY_APP_EMAIL,Intent.CATEGORY_APP_CALENDAR).map {Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,it)}
         val style=prefs.getString("style","Glassworks")
@@ -97,7 +98,12 @@ internal class WaveLayer(c:Context):FrameLayout(c){
             val info=target?.resolveActivityInfo(context.packageManager,0)
             val name=info?.loadLabel(context.packageManager)?.toString() ?: if(i==4)"Launcher" else if(role>=0)listOf("Phone","Contacts","Email","Calendar")[role] else "Empty"
             icon.contentDescription=name
-            val packed=target?.resolveActivity(context.packageManager)?.let {pack?.icon(it.flattenToString())}
+            val packed=target?.resolveActivity(context.packageManager)?.let {component->
+                val id=component.flattenToString()
+                val mainId=context.packageManager.getLaunchIntentForPackage(component.packageName)?.component?.flattenToString()
+                val chosen=if(role>=0 && AppIcons.choice(context,id)==null && mainId!=null)mainId else id
+                AppIcons.drawable(context,chosen,side,art){info?.loadIcon(context.packageManager) ?: context.packageManager.defaultActivityIcon} ?: pack?.icon(id)
+            }
             when {
                 i==4->icon.setImageBitmap(dockArt(4,side))
                 packed!=null->icon.setImageDrawable(packed)
@@ -110,19 +116,26 @@ internal class WaveLayer(c:Context):FrameLayout(c){
             addView(icon,LayoutParams(side,side,Gravity.BOTTOM or Gravity.LEFT));icon
         }
     }
-    fun wave(x:Float,up:Float,index:Int?=waveIndex(x,resources.displayMetrics.widthPixels,up,density)){
+    fun selection(x:Float,up:Float):Int? {
+        val w=resources.displayMetrics.widthPixels
+        val next=waveIndex(x,w,up,density) ?: return null
+        val current=selected ?: return next
+        return if(abs(x-(current+.5f)*w/5)<w*.114f)current else next
+    }
+    fun wave(x:Float,up:Float,index:Int?=selection(x,up)){
         if(!hasWave)buildDock()
         val w=resources.displayMetrics.widthPixels
         if(selected!=index)performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         if(selected!=index || !hasLabel){
             selected=index;message.text=index?.let {slots[it].contentDescription} ?: "Cancel";message.visibility=VISIBLE;hasLabel=true
         }
+        ribbon.position(x,up,w,slots.first().layoutParams.width)
         slots.forEachIndexed {i,icon->
-            val center=(i+.5f)*w/5;val peak=exp(-((center-x)/(w*.20f)).pow(2))
+            val center=(i+.5f)*w/5;val peak=ribbon.weight(center)
             icon.translationX=center-icon.layoutParams.width/2
-            val lift=(up+dp(15)).coerceIn(dp(36).toFloat(),max(dp(36),resources.displayMetrics.heightPixels-dp(110)).toFloat())
-            icon.translationY=-dp(7)-lift*peak
-            icon.scaleX=1+.24f*peak;icon.scaleY=icon.scaleX
+            icon.translationY=-dp(7)-ribbon.offset(center)
+            icon.scaleX=1+.14f*peak;icon.scaleY=icon.scaleX
+            icon.alpha=if(i!=4 && targets[i]==null).22f else if(i==index)1f else .85f
         }
     }
 }

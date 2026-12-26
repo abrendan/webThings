@@ -26,6 +26,7 @@ final class DockPull {
                 DisplayMetrics dm=session.metrics();
                 float up=down.y-e.getY();
                 int index=up<18*dm.density?-1:Math.max(0,Math.min(4,(int)(5*e.getX()/dm.widthPixels)));
+                if(showing && slot>=0 && index>=0 && Math.abs(e.getX()-(slot+.5f)*dm.widthPixels/5)<dm.widthPixels*.114f)index=slot;
                 // Only bounded dock geometry, while the user is operating Wave.
                 int nextPose=(Math.max(0,Math.min(255,(int)(256*e.getX()/dm.widthPixels)))<<8)
                         | Math.max(0,Math.min(255,(int)(up/dm.density)));
@@ -38,6 +39,7 @@ final class DockPull {
                 }
                 break;
             case MotionEvent.ACTION_UP:
+                if(showing && down.y-e.getY()<=18*session.metrics().density)slot=-1;
                 boolean handled=showing && session.active() && session.send(3,slot);
                 if(handled)showing=false;
                 cancel();return handled;

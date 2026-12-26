@@ -43,12 +43,13 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
     private fun begin(shade:Long){
         hide(); layer.visibility=View.VISIBLE; layer.setBackgroundColor(shade.toInt()); layer.setOnClickListener { hide() }
     }
-    fun dockAction(prompt:String,caption:String,confirm:()->Unit){
+    fun dockAction(prompt:String,caption:String,change:(()->Unit)?=null,confirm:()->Unit){
         begin(0x63000000)
         val sheet=column().apply {
             background=surface(0xff58636b,0xff161b20,16)
             setPadding(dp(12),dp(10),dp(12),dp(12))
             addView(text(prompt,16,true).apply {gravity=Gravity.CENTER; maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END},fill,wrap)
+            if(change!=null)spaced(button("Change icon"){change()})
             spaced(button(caption){hide();confirm()}.apply {background=surface(0xffed6156,0xff94241c,10)})
             spaced(button("Cancel"){hide()})
         }
@@ -156,7 +157,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
                 content.addView(status,fill,wrap)
             }
         }
-        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold and drag an app to pin it or swap dock slots. Hold and release a dock shortcut to delete it.\n\nwebThings 1.4.3 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
+        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold and drag an app to pin it or swap dock slots. Hold and release a dock shortcut to delete it.\n\nwebThings 1.4.4 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
     }
     private fun button(caption:String,green:Boolean=false,click:()->Unit)=text(caption,15,true).apply {
         gravity=Gravity.CENTER; minimumHeight=dp(45)
@@ -198,6 +199,29 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
         content.addView(preview,LinearLayout.LayoutParams((screen.width*scale).toInt(),(screen.height*scale).toInt()).apply {gravity=Gravity.CENTER_HORIZONTAL; topMargin=dp(6)})
         content.spaced(button("Set home screen",true){apply(false)})
         content.spaced(button("Set home and lock screens"){apply(true)})
+    }
+    fun editIcon(name:String,current:String?,tiles:List<Tile>,photo:()->Unit,original:()->Unit,reset:()->Unit){
+        val content=page("Change icon",false)
+        content.note(name)
+        content.spaced(button("Choose image"+if(current=="photo")"  ✓" else "",true,photo))
+        content.spaced(button("Original app icon"+if(current=="original")"  ✓" else "",false,original))
+        content.spaced(button("Use launcher style"+if(current==null)"  ✓" else "",false,reset))
+        content.note("Glassworks")
+        val columns=(screen.width/dp(78)).coerceIn(2,5)
+        for(group in tiles.chunked(columns)){
+            val line=LinearLayout(host).apply {weightSum=columns.toFloat()}
+            for(item in group){
+                val tile=column().apply {
+                    background=if(current==item.title.uppercase())surface(0xff668f45,0xff355924) else surface(0xff66727b,0xff303841)
+                    gravity=Gravity.CENTER;contentDescription=item.title
+                    addView(item.image,dp(46),dp(46))
+                    addView(text(item.title,12,true).apply {gravity=Gravity.CENTER},fill,wrap)
+                    action(item.select)
+                }
+                line.addView(tile,LinearLayout.LayoutParams(0,dp(80),1f).apply {setMargins(dp(2),dp(2),dp(2),dp(2))})
+            }
+            content.addView(line,fill,wrap)
+        }
     }
     fun iconStyles(current:String,styles:List<Pair<String,List<ImageView>>>,installed:List<PackInfo>,select:(String)->Unit){
         val content=page("Icon style",false)

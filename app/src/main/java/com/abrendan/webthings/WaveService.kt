@@ -48,7 +48,7 @@ class WaveService:Service(){
                 background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.WHITE,0xffa3b5be.toInt())).apply {
                     cornerRadius=dp(4).toFloat();setStroke(dp(1),0x99000000.toInt())
                 };elevation=dp(3).toFloat()
-            },FrameLayout.LayoutParams(dp(56),dp(5),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {bottomMargin=dp(5)})
+            },FrameLayout.LayoutParams(dp(56),dp(5),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {bottomMargin=dp(2)})
             setOnTouchListener {_,event-> gesture(event);true}
         }
         registerReceiver(screen,IntentFilter(Intent.ACTION_SCREEN_OFF).apply {addAction(Intent.ACTION_USER_PRESENT);addAction(Intent.ACTION_SCREEN_ON)})
@@ -70,7 +70,7 @@ class WaveService:Service(){
         gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         if(Build.VERSION.SDK_INT>=30){
             setFitInsetsTypes(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or
-                (if(touch) WindowInsets.Type.mandatorySystemGestures() or WindowInsets.Type.systemGestures() else 0))
+                (if(touch) WindowInsets.Type.mandatorySystemGestures() else 0))
             if(touch)setFitInsetsIgnoringVisibility(true)
         }
         if(touch)y=dp(if(enabled(Shortcut.RAISE))24 else 0)
@@ -79,7 +79,7 @@ class WaveService:Service(){
         if(!available){disable("Display over other apps is off.");return}
         if(homeVisible || locked){hide();return}
         grip.getChildAt(0).visibility=if(enabled(Shortcut.HINT))View.VISIBLE else View.INVISIBLE
-        if(grip.parent==null)try {wm.addView(grip,params(dp(86),dp(30),true))}catch(_:RuntimeException){disable("Android could not attach the handle.")}
+        if(grip.parent==null)try {wm.addView(grip,params(dp(104),dp(if(enabled(Shortcut.RAISE))30 else 17),true))}catch(_:RuntimeException){disable("Android could not attach the handle.")}
     }
     private fun hide(){cancel();if(grip.parent!=null)runCatching {wm.removeViewImmediate(grip)}}
     private fun disable(reason:String){problem=reason;prefs.edit().putBoolean("plus",false).apply();hide();stopSelf()}
@@ -148,7 +148,7 @@ class WaveService:Service(){
         } else if(e.actionMasked==MotionEvent.ACTION_UP){
             pressed=false;grip.removeCallbacks(hold)
             if(wave){
-                val index=waveIndex(x,resources.displayMetrics.widthPixels,up,density)
+                val index=layer?.selection(x,up)
                 val intent=index?.let {layer?.targets?.getOrNull(it)}
                 cancel()
                 if(index==4)home(true) else if(intent!=null)launch(intent)
