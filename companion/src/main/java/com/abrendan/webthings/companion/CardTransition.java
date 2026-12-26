@@ -17,7 +17,7 @@ import io.github.libxposed.api.XposedModule;
 public final class CardTransition extends XposedModule {
     private static final String QS="com.android.quickstep.", HOST="com.android.launcher3";
     private static final boolean A14=BuildConfig.QUICKSTEP_API==34;
-    private final Session session=new Session();
+    private Session session;
     private final List<HookHandle> installed=new ArrayList<>();
     private void install(Method method,Hooker h){
         installed.add(hook(method).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(h));
@@ -27,24 +27,56 @@ public final class CardTransition extends XposedModule {
                 || !HOST.equals(param.getPackageName()) || !HOST.equals(Application.getProcessName())
                 || (param.getApplicationInfo().flags & ApplicationInfo.FLAG_SYSTEM)==0)return;
         ClassLoader cl=param.getClassLoader();
+        session=new Session();
+        // The control channel must not depend on any private Quickstep symbol.
         try {
-            Class<?> service=cl.loadClass(QS+"TouchInteractionService");
+            install(android.app.Instrumentation.class.getDeclaredMethod("callApplicationOnCreate",Application.class),chain->{
+                Object result=chain.proceed();
+                Application app=(Application)chain.getArg(0);
+                if(HOST.equals(app.getPackageName()))session.attach(app);
+                return result;
+            });
+        }catch(ReflectiveOperationException | RuntimeException | LinkageError unavailable){return;}
+        feature(1,()->installSwipe(cl));
+        feature(2,()->installAnimation(cl));
+        feature(4,()->installWave(cl));
+        feature(8,()->installOverview(cl));
+    }
+    private interface Feature {void apply() throws ReflectiveOperationException;}
+    private void feature(int bit,Feature feature){
+        int start=installed.size();
+        try {feature.apply();session.features|=bit;}
+        catch(ReflectiveOperationException | RuntimeException | LinkageError mismatch){
+            while(installed.size()>start)installed.remove(installed.size()-1).unhook();
+        }
+    }
+    private void installSwipe(ClassLoader cl)throws ReflectiveOperationException {
             Class<?> handler=cl.loadClass(QS+"AbsSwipeUpHandler");
+            Class<?> fallback=cl.loadClass(QS+"FallbackSwipeHandler");
+            Method end=A14 ? handler.getDeclaredMethod("calculateEndTarget",PointF.class,float.class,boolean.class,boolean.class)
+                    : handler.getDeclaredMethod("calculateEndTarget",PointF.class,float.class,boolean.class,boolean.class,boolean.class);
+            Class<?> target=cl.loadClass(QS+"GestureState$GestureEndTarget");
+            if(end.getReturnType()!=target)throw new NoSuchMethodException();
+            Object recents=target.getField("RECENTS").get(null),home=target.getField("HOME").get(null);
+            install(end,chain->{
+                Object original=chain.proceed();
+                if(original==recents && fallback.isInstance(chain.getThisObject()) && !Boolean.TRUE.equals(chain.getArg(3))
+                        && session.active() && session.recents)return home;
+                return original;
+            });
+    }
+    private void installAnimation(ClassLoader cl)throws ReflectiveOperationException {
             Class<?> fallback=cl.loadClass(QS+"FallbackSwipeHandler");
             Class<?> animation=cl.loadClass(QS+"FallbackSwipeHandler$FallbackHomeAnimationFactory");
             Class<?> base=cl.loadClass(QS+"SwipeUpAnimationLogic$HomeAnimationFactory");
             Method rectangle=animation.getDeclaredMethod("getWindowTargetRect");
             Method alpha=base.getDeclaredMethod("getWindowAlpha",float.class);
-            Method end=A14 ? handler.getDeclaredMethod("calculateEndTarget",PointF.class,float.class,boolean.class,boolean.class)
-                    : handler.getDeclaredMethod("calculateEndTarget",PointF.class,float.class,boolean.class,boolean.class,boolean.class);
-            Class<?> target=cl.loadClass(QS+"GestureState$GestureEndTarget");
-            if(end.getReturnType()!=target || rectangle.getReturnType()!=RectF.class || alpha.getReturnType()!=float.class)return;
-            Object recents=target.getField("RECENTS").get(null),home=target.getField("HOME").get(null);
+            if(rectangle.getReturnType()!=RectF.class || alpha.getReturnType()!=float.class)throw new NoSuchMethodException();
             Field overHome=fallback.getDeclaredField("mRunningOverHome");overHome.setAccessible(true);
             Field handles=base.getEnclosingClass().getDeclaredField("mRemoteTargetHandles");handles.setAccessible(true);
             Field owner=null;
             for(Field f:animation.getDeclaredFields())if(f.getType()==fallback && f.isSynthetic()){owner=f;break;}
-            if(owner==null)return;
+            if(owner==null)throw new NoSuchFieldException();
             owner.setAccessible(true);final Field outer=owner;
             Set<Object> landing=Collections.newSetFromMap(new WeakHashMap<>());
             install(rectangle,chain->{
@@ -59,20 +91,6 @@ public final class CardTransition extends XposedModule {
                 float progress=(Float)chain.getArg(0);
                 return Math.min(1f,Math.max(0f,(1f-progress)*16f));
             });
-            install(end,chain->{
-                Object original=chain.proceed();
-                if(original==recents && fallback.isInstance(chain.getThisObject()) && !Boolean.TRUE.equals(chain.getArg(3))
-                        && session.active() && session.recents)return home;
-                return original;
-            });
-            installOverview(cl);
-            installWave(cl);
-            install(service.getDeclaredMethod("onDestroy"),chain->{session.detach();return chain.proceed();});
-            install(service.getDeclaredMethod("onCreate"),chain->{Object result=chain.proceed();session.attach((Service)chain.getThisObject());return result;});
-        }catch(ReflectiveOperationException | RuntimeException | LinkageError mismatch){
-            // Leave unrecognized or obfuscated OEM builds alone.
-            for(HookHandle handle:installed)handle.unhook();installed.clear();
-        }
     }
     private void installOverview(ClassLoader cl)throws ReflectiveOperationException {
         Class<?> command=cl.loadClass(QS+"OverviewCommandHelper$CommandInfo");

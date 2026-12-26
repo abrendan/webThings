@@ -9,8 +9,8 @@ android {
         applicationId 'com.abrendan.webthings'
         minSdk 26
         targetSdk 36
-        versionCode 12
-        versionName '1.4.2'
+        versionCode 13
+        versionName '1.4.3'
         testInstrumentationRunner 'com.abrendan.webthings.WaveCheck'
     }
     compileOptions {
@@ -20,3 +20,11 @@ android {
     kotlinOptions { jvmTarget = '17' }
 }
 dependencies { testImplementation 'junit:junit:4.13.2' }
+
+// Only the test APK includes the companion's control channel. No Xposed dependency.
+def testLink = tasks.register('copyTestLink', Sync) {
+    from('../companion/src/main/java') { include '**/Session.java' }
+    into layout.buildDirectory.dir('generated/linkCheck')
+}
+android.sourceSets.androidTest.java.srcDir(layout.buildDirectory.dir('generated/linkCheck'))
+tasks.matching { it.name == 'preDebugAndroidTestBuild' || it.name == 'compileDebugAndroidTestKotlin' }.configureEach { dependsOn testLink }

@@ -47,7 +47,7 @@ internal class RootCards(apk:String) {
                                 val count=input.readInt(); check(count in 0..24)
                                 val cards=MutableList(count) { RootCard(TaskKey(input.readInt(),input.readUTF())) }
                                 fun emit(){ val snapshot=cards.toList(); deliver { update(snapshot) } }
-                                emit()
+                                // Deliver the first visible group atomically; never flash a deck of icons.
                                 for(i in cards.indices){
                                     if(ticket!=serial) break
                                     val frame=PreviewFrame.read(input)
@@ -55,7 +55,7 @@ internal class RootCards(apk:String) {
                                     val image=if(bytes.isEmpty()) null else BitmapFactory.decodeByteArray(bytes,0,bytes.size)
                                     val reason=if(image==null && bytes.isNotEmpty()) "Decode failed" else frame.reason
                                     cards[i]=cards[i].copy(image=image,status=reason)
-                                    if(i<3) emit()
+                                    if(i+1<count && (i==2 || i==5 || i==11)) emit()
                                 }
                                 emit()
                             }

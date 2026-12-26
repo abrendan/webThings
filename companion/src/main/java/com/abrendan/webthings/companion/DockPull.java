@@ -12,13 +12,13 @@ final class DockPull {
     private final Session session;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private boolean showing,pending;
-    private int slot=-1;
+    private int slot=-1,pose;
     private float anchor;
     private final Runnable pause=this::show;
     DockPull(Session session){this.session=session;}
     private void show(){
         pending=false;
-        if(session.wave && session.active() && slot>=0)showing=session.send(2,slot);
+        if(session.wave && session.active() && slot>=0)showing=session.send(2,slot,pose);
     }
     boolean consume(MotionEvent e,PointF down){
         switch(e.getActionMasked()){
@@ -26,11 +26,15 @@ final class DockPull {
                 DisplayMetrics dm=session.metrics();
                 float up=down.y-e.getY();
                 int index=up<18*dm.density?-1:Math.max(0,Math.min(4,(int)(5*e.getX()/dm.widthPixels)));
-                if(showing){if(slot!=index){slot=index;session.send(2,index);}break;}
-                if(index<0 || up<26*dm.density || up>dm.heightPixels*.34f || Math.abs(e.getX()-down.x)>up){cancel();break;}
+                // Only bounded dock geometry, while the user is operating Wave.
+                int nextPose=(Math.max(0,Math.min(255,(int)(256*e.getX()/dm.widthPixels)))<<8)
+                        | Math.max(0,Math.min(255,(int)(up/dm.density)));
+                if(showing){if(slot!=index || pose!=nextPose){slot=index;pose=nextPose;session.send(2,index,pose);}break;}
+                pose=nextPose;
+                if(index<0 || up<26*dm.density || up>Math.min(dm.heightPixels*.25f,104*dm.density) || Math.abs(e.getX()-down.x)>up){cancel();break;}
                 slot=index;
                 if(!pending || Math.abs(up-anchor)>10*dm.density){
-                    handler.removeCallbacks(pause);pending=true;anchor=up;handler.postDelayed(pause,350);
+                    handler.removeCallbacks(pause);pending=true;anchor=up;handler.postDelayed(pause,245);
                 }
                 break;
             case MotionEvent.ACTION_UP:

@@ -1,7 +1,7 @@
 package com.abrendan.webthings.companion;
 
 import android.app.KeyguardManager;
-import android.app.Service;
+import android.app.Application;
 import android.content.*;
 import android.content.pm.*;
 import android.graphics.RectF;
@@ -12,14 +12,15 @@ import android.util.DisplayMetrics;
 final class Session extends BroadcastReceiver {
     private static final String HOME="com.abrendan.webthings";
     private static final String LINK=HOME+".ROOT_PLUS_V1";
-    private Service host;
+    private Application host;
+    int features;
     private Messenger peer;
     private IBinder.DeathRecipient death;
     private int uid=-1;
     private final Handler handler=new Handler(Looper.getMainLooper());
     final RectF card=new RectF();
     boolean wave,recents;
-    void attach(Service context){
+    void attach(Application context){
         if(host!=null)detach();
         host=context;context.registerReceiver(this,new IntentFilter(LINK),Context.RECEIVER_EXPORTED);
     }
@@ -56,17 +57,18 @@ final class Session extends BroadcastReceiver {
             Messenger remote=intent.getParcelableExtra("peer",Messenger.class);
             RectF bounds=intent.getParcelableExtra("card",RectF.class);
             if(remote==null || bounds==null || !(bounds.left>=0 && bounds.top>=0 && bounds.width()>0 && bounds.height()>0
-                && bounds.right<=metrics().widthPixels && bounds.bottom<=metrics().heightPixels))return;
+                && Float.isFinite(bounds.right) && Float.isFinite(bounds.bottom) && bounds.right<=16384 && bounds.bottom<=16384))return;
             clear();uid=sender;card.set(bounds);peer=remote;
             wave=intent.getBooleanExtra("wave",false);recents=intent.getBooleanExtra("recents",false);
             death=()->handler.post(()->{if(peer==remote)clear();});
             peer.getBinder().linkToDeath(death,0);
-            send(1,intent.getIntExtra("attempt",0));
+            peer.send(Message.obtain(null,1,intent.getIntExtra("attempt",0),256|features));
         }catch(RemoteException | RuntimeException invalid){clear();}
     }
-    boolean send(int event,int data){
+    boolean send(int event,int data){return send(event,data,0);}
+    boolean send(int event,int data,int visual){
         if(!connected())return false;
-        try{peer.send(Message.obtain(null,event,data,0));return true;}
+        try{peer.send(Message.obtain(null,event,data,visual));return true;}
         catch(RemoteException error){clear();return false;}
     }
     boolean openHome(){

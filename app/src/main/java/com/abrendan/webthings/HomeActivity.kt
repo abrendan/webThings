@@ -82,12 +82,12 @@ class HomeActivity : Activity() {
             if(android.os.Build.VERSION.SDK_INT>=26)setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP)
             tap { options() }
         }
-        bar.addView(menu,FrameLayout.LayoutParams(wrap,match,Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply {
-            setMargins(0,dp(3),dp(7),dp(4))
+        bar.addView(menu,FrameLayout.LayoutParams(wrap,match,Gravity.LEFT or Gravity.CENTER_VERTICAL).apply {
+            setMargins(dp(7),dp(3),0,dp(4))
         })
         val clock = TextClock(this).apply { gravity = Gravity.CENTER; textSize=15f; typeface=Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); format12Hour="h:mm"; format24Hour="HH:mm" }
         bar.addView(clock, FrameLayout.LayoutParams(wrap,match,Gravity.CENTER))
-        bar.addView(StatusStrip(this).apply { tap { options() } },FrameLayout.LayoutParams(dp(56),match,Gravity.LEFT).apply {leftMargin=dp(6)})
+        bar.addView(StatusStrip(this).apply { tap { options() } },FrameLayout.LayoutParams(dp(56),match,Gravity.RIGHT).apply {rightMargin=dp(6)})
         shell.addView(bar,match,dp(32))
         val screen=FrameLayout(this).apply {
             background=GradientDrawable().apply { setColor(Color.BLACK); cornerRadius=dp(21).toFloat() }
@@ -241,25 +241,26 @@ class HomeActivity : Activity() {
     private var foreground=false
 
     override fun onResume() {
-        super.onResume(); foreground=true;WaveService.visibility(true)
+        super.onResume(); clearOpening();foreground=true;WaveService.visibility(true)
         if(HomeHandoff.drawer){HomeHandoff.drawer=false;show(true)}
         if(setup){setup=false;plusGuide()}
         centerNew=true;entering=!nativeLanding
         val returning=HomeHandoff.take()
         if(returning!=null && !locked && rootEnabled && mode==Mode.PLUS && !drawer){
             entering=false
-            allTasks=listOf(returning);tasks=allTasks;card=0
+            allTasks=listOf(returning)+allTasks.filterNot {it.key==returning.key};rebuild(returning.key)
             renderCards()
         }
         refresh()
         if(!pendingTask && (checking || prefs.getBoolean("root",false))) readTasks()
     }
     override fun onPause(){
-        updateTarget();WaveService.instance?.companionLink?.connect()
+        if(!launchCommitted)clearOpening();updateTarget();WaveService.instance?.companionLink?.connect()
         super.onPause();WaveService.visibility(false)
     }
     override fun onStop() {
-        foreground=false;nativeLanding=false
+        if(closing)motion?.end()
+        clearOpening();foreground=false;nativeLanding=false
         zoom.clear();dockDrag.cancel()
         if(panels.overview) panels.hide()
         if(rootEnabled && !pendingTask && !checking) root.cancel()
@@ -336,7 +337,7 @@ class HomeActivity : Activity() {
         options.add(Option("Root+ setup"){plusGuide()})
         panels.guide("Companion",listOf("Experimental · $status" to "Android 14 targets Zinwa Q25. Android 17 targets Zinwa P26. Physical device testing is pending. Other Launcher3 builds may not match.",
             "1 · Prepare" to "Set webThings as Home. Use LSPosed with modern API 101 or later. Enable the matching companion for com.android.launcher3 only. Restart the phone.",
-            "2 · Connect" to "Start Root+, return here and connect. The module adjusts the real Home transition and can use webThings cards for Recents. Pause on a short upward system swipe for Wave. Cards at rest are still previews.",
+            "2 · Connect" to "Update both APKs, restart, then connect. Bottom swipe means swipe-and-hold can open cards instead of Recents. Pause low for Wave; pull past a quarter screen for cards. Only listed features matched this launcher.",
             "Recovery" to "Disconnect here or switch to Root or Normal. If navigation fails, disable the companion in LSPosed and reboot. Never enable it for SystemUI or Android Framework."),options)
         if(service?.companionLink?.state=="Checking…")stage.postDelayed({if(panels.pageTitle=="Companion" && foreground && !isDestroyed)companionGuide()},3000)
     }
@@ -373,7 +374,7 @@ class HomeActivity : Activity() {
         actions.add(Option("All modes"){chooseMode()})
         panels.guide("Root+",listOf("Handle mode · no module needed" to status,
             "Root+ compatibility" to "Targets Zinwa Q25 and P26. Emulator checks only; not physically verified. For system gestures see LSPosed companion below.",
-            "Above the navigation bar" to "Hold the center handle without swiping to open Wave, then slide up to an app. Start above Android’s navigation area. Pull for cards, farther for apps or sideways to switch. Hide the hint or raise the handle in Gestures. Android still controls system Recents.",
+            "Above the navigation bar" to "Hold the center handle without swiping to open Wave, then slide up to an app. Start above Android’s navigation area. Pull for cards, farther for apps or sideways to switch. Hide the hint or raise the handle in Gestures. Without a compatible companion, Android controls system Recents.",
             "Privacy & recovery" to "Pulling requests a still Android task preview, not live video. Some apps hide overlays. Stop from the notification or choose Normal in Modes. Revoke display permission in Android Settings if needed."),actions)
     }
     private fun gesturePage(plus:Boolean=mode==Mode.PLUS){
@@ -423,7 +424,14 @@ class HomeActivity : Activity() {
                 val image=view.findViewWithTag<ImageView>("preview") ?: continue
                 val snapshot=tasks[i].image
                 if(snapshot!=null){
-                    image.setImageBitmap(snapshot); image.scaleType=ImageView.ScaleType.CENTER_CROP
+                    val old=oldFrames[tasks[i].key]?.image
+                    image.scaleType=ImageView.ScaleType.CENTER_CROP
+                    if(old!=null && old!==snapshot && old.width==snapshot.width && old.height==snapshot.height){
+                        val blend=android.graphics.drawable.TransitionDrawable(arrayOf(
+                            android.graphics.drawable.BitmapDrawable(resources,old),android.graphics.drawable.BitmapDrawable(resources,snapshot)))
+                        image.setImageDrawable(blend);blend.startTransition(100)
+                        image.postDelayed({if(image.drawable===blend)image.setImageBitmap(snapshot)},125)
+                    }else image.setImageBitmap(snapshot)
                 } else {
                     val app=apps.find {it.info.activityInfo.packageName==tasks[i].key.pkg}
                     image.scaleType=ImageView.ScaleType.CENTER_INSIDE
@@ -508,7 +516,7 @@ class HomeActivity : Activity() {
             actOnTask(task.key,false)
         } else {
             val app=recents.getOrNull(card)?.let {id->apps.find {it.id==id}} ?: return
-            glide(expansion,1f,::expand){launch(app);expand(0f)}
+            glide(expansion,1f,::expand){startEntry(app);expand(0f)}
         }
     }
     private fun closeGroup(keys:List<TaskKey>){
@@ -536,10 +544,21 @@ class HomeActivity : Activity() {
             if(!close){
                 stage.postDelayed({if(foreground && expansion>0f && !pendingTask)glide(expansion,0f,::expand)},550)
             } else {
-                val direction=if(card==tasks.lastIndex)-1 else 1
-                allTasks=allTasks.filterNot {it.key==key};rebuild(null); renderCards()
-                if(tasks.isNotEmpty()) {offset(stride(false)*.78f*direction,false); move(0)}
-                if(foreground) readTasks()
+                fun reconcile(){
+                    if(!foreground || !rootEnabled)return
+                    val previous=tasks
+                    allTasks=allTasks.filterNot {it.key==key};rebuild(null)
+                    renderCards(previous);readTasks()
+                }
+                if(closing){
+                    pendingTask=true
+                    val departing=motion
+                    fun finishAfterMotion(){
+                        if(motion===departing && closing)stage.postOnAnimation {finishAfterMotion()}
+                        else {pendingTask=false;if(!isDestroyed)reconcile()}
+                    }
+                    finishAfterMotion()
+                }else reconcile()
             }
         }
     }
@@ -562,7 +581,7 @@ class HomeActivity : Activity() {
                         toast("Icon pack unavailable. Using default icons.")
                     }
                 }
-                apps=entries; loaded=true; recents.retainAll(entries.map { it.id }.toSet()); drawDock(); if(!tracking && motion==null && !pendingTask)render()
+                apps=entries; loaded=true; recents.retainAll(entries.map { it.id }.toSet()); drawDock(); if(!tracking && motion==null && !pendingTask && !closing)render()
             }
         }
     }
@@ -652,14 +671,53 @@ class HomeActivity : Activity() {
         if(all) { renderPages(); reveal(0f) } else renderCards()
         settleTray(all)
     }
-    private fun back() { if(dockDrag.active) dockDrag.cancel() else if(panels.visible) panels.hide() else if(drawer) show(search.visibility==View.VISIBLE) else { card=0; render() } }
+    private fun back() { if(opening!=null)clearOpening() else if(dockDrag.active) dockDrag.cancel() else if(panels.visible) panels.hide() else if(drawer) show(search.visibility==View.VISIBLE) else { card=0; render() } }
     @Deprecated("Legacy Android back") override fun onBackPressed() = back()
-    private fun open(intent: Intent): Boolean = try { startActivity(intent); true } catch (_: ActivityNotFoundException) {
+    private fun open(intent: Intent): Boolean = try {
+        if(launchCommitted)intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        startActivity(intent); true } catch (_: ActivityNotFoundException) {
         toast("No compatible app installed"); false
     } catch (_: SecurityException) { toast("Android blocked this action"); false }
     private fun toast(message: String) = Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
     private fun saveRecent() { prefs.edit().putString("recent",recents.joinToString("|")).apply() }
-    private fun launch(app: Entry) {
+    private var opening:View?=null
+    private var launchCommitted=false
+    private fun clearOpening(){
+        val view=opening ?: return
+        opening=null;launchCommitted=false;view.animate().cancel();(view.parent as? ViewGroup)?.removeView(view)
+    }
+    // Form a card, then expand the same surface through the Android handoff.
+    private fun launchCard(icon:ImageView,name:String,start:()->Unit){
+        if(opening!=null)return
+        val host=requireNotNull(findViewById<FrameLayout>(android.R.id.content))
+        if(!android.animation.ValueAnimator.areAnimatorsEnabled() || stage.width<=0 || host.width<=0){start();return}
+        val rect=cardDestination(stage,stacked);val location=IntArray(2);host.getLocationOnScreen(location)
+        val dx=rect.centerX()-location[0]-host.width*.5f;val dy=rect.centerY()-location[1]-host.height*.5f
+        val w=rect.width().roundToInt().coerceAtLeast(1);val h=rect.height().roundToInt().coerceAtLeast(1)
+        val tile=row().apply {
+            orientation=LinearLayout.VERTICAL;clipToOutline=true;isClickable=true;elevation=dp(12).toFloat()
+            background=glass(0xff495661,0xff131b22,14);contentDescription="Opening $name"
+            addView(label(name,14f),match,dp(30));addView(icon,min(dp(76),w),min(dp(76),h/2))
+            translationX=dx;translationY=dy+dp(26);scaleX=.57f;scaleY=.57f;alpha=0f
+        }
+        opening=tile;host.addView(tile,FrameLayout.LayoutParams(w,h,Gravity.CENTER))
+        tile.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(dy).setDuration(98)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).withEndAction {
+                if(opening===tile)tile.animate().scaleX(1.05f*host.width/w).scaleY(1.05f*host.height/h)
+                    .translationX(0f).translationY(0f).setDuration(112)
+                    .setInterpolator(android.view.animation.AccelerateInterpolator()).withEndAction {
+                        if(opening===tile){
+                            if(foreground && hasWindowFocus() && !locked){launchCommitted=true;start()}
+                            tile.postDelayed({if(opening===tile)clearOpening()},450)
+                        }
+                    }.start()
+            }.start()
+    }
+    private fun launch(app:Entry){
+        if(opening!=null)return
+        launchCard(ImageView(this).apply {bindIcon(app,dp(76))},app.label){startEntry(app)}
+    }
+    private fun startEntry(app: Entry) {
         val component = ComponentName.unflattenFromString(app.id) ?: return
         if(open(Intent.makeMainActivity(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))) {
             recents.remove(app.id); recents.add(0,app.id); if(recents.size>16) recents.removeAt(16)
@@ -768,7 +826,7 @@ class HomeActivity : Activity() {
                         ?: packageManager.defaultActivityIcon)
                     frame.tap {
                         if(target!=null && (role==null || target.id==resolved?.flattenToString())) launch(target)
-                        else if(intent!=null) open(intent)
+                        else if(intent!=null) launchCard(ImageView(this@HomeActivity).apply {setImageDrawable(image.drawable?.constantState?.newDrawable())},name){open(intent)}
                     }
                     frame.setOnLongClickListener {
                         holdShortcut(image,item,i){
@@ -821,10 +879,16 @@ class HomeActivity : Activity() {
             }
             offset(0f,true)
     }
-    private fun renderCards() {
+    private fun renderCards(previous:List<RootCard> = emptyList()) {
             zoom.clear();expansion=0f;dock.alpha=1f
             if(!drawer){quickSearch.alpha=1f;wall.scaleX=1f;wall.scaleY=1f}
-            deck.removeAllViews()
+            val retained=mutableMapOf<TaskKey,View>()
+            if(previous.isNotEmpty()){
+                for(j in deck.childCount-1 downTo 0){
+                    val v=deck.getChildAt(j);val key=previous.getOrNull(v.tag as Int)?.key
+                    if(key!=null && tasks.any {it.key==key})retained[key]=v else deck.removeViewAt(j)
+                }
+            }else deck.removeAllViews()
             val sizing=Layout(stage.width,stage.height,density)
             val history=recents.mapNotNull { id -> apps.find { it.id==id } }
             val last=if(rootEnabled) tasks.lastIndex else history.lastIndex
@@ -836,6 +900,8 @@ class HomeActivity : Activity() {
             for(i in indices) {
                 if(rootEnabled){
                     val task=tasks[i]
+                    val kept=retained.remove(task.key)
+                    if(kept!=null){kept.tag=i;if(stacked)kept.bringToFront();continue}
                     val entry=apps.find {it.info.activityInfo.packageName==task.key.pkg}
                     val count=if(grouped)order.members(task.key).size else 1
                     val title=(entry?.label ?: task.key.pkg)+if(count>1)"  ·  $count cards" else ""
@@ -852,7 +918,7 @@ class HomeActivity : Activity() {
                             }
                         }
                         addView(preview,LinearLayout.LayoutParams(match,0,1f))
-                        setOnClickListener { if(i==card) openCard() else focusCard(i) }
+                        setOnClickListener { val index=it.tag as Int;if(index==card) openCard() else focusCard(index) }
                         setOnLongClickListener { arrange(task.key);true }
                     }
                     deck.addView(panel,FrameLayout.LayoutParams(width,height,Gravity.CENTER))
@@ -867,17 +933,18 @@ class HomeActivity : Activity() {
                     addView(icon,LinearLayout.LayoutParams(min(dp(120),sizing.cardWidth),0,1f))
 
                     tag=i
-                    tap { if(i==card) launch(app) else focusCard(i) }
+                    tap { if(i==card) openCard() else focusCard(i) }
                     setOnLongClickListener { if(i==card) dismiss() else focusCard(i); true }
                 }
                 deck.addView(panel,FrameLayout.LayoutParams(width,height,Gravity.CENTER))
             }
+            retained.values.forEach {deck.removeView(it)}
             offset(0f,false)
     }
 
     private var motion:android.animation.ValueAnimator?=null
     private fun stopMotion() {
-        motion?.apply { removeAllListeners(); cancel() }; motion=null
+        motion?.apply { removeAllListeners(); cancel() }; motion=null;closing=false
     }
     private fun glide(from:Float,to:Float,frame:(Float)->Unit,done:()->Unit={}) {
         stopMotion()
@@ -939,22 +1006,40 @@ class HomeActivity : Activity() {
             if(grid){ page=next; renderPages() } else { card=next; renderCards() }
         }
     }
+    private var closing=false
     private fun dismiss(){
         val panel=deck.findViewWithTag<View>(card) ?: return
         val task=if(rootEnabled) tasks.getOrNull(card) else null
-        glide(panel.translationY,-stage.height.toFloat(),{panel.translationY=it}) {
-            if(task!=null) {
-                val group=order.members(task.key)
-                if(grouped && group.size>1){
-                    renderCards()
-                    panels.dockAction("Dismiss all ${group.size} tasks? Unsaved work may be lost.","Dismiss group"){closeGroup(group)}
-                }else actOnTask(task.key,true)
-                return@glide
-            }
-            if(card in recents.indices){ recents.removeAt(card); saveRecent() }
-            renderCards()
-            if(recents.isNotEmpty()) { offset(stride(false)*.45f,false); move(0) }
+        if(task!=null && grouped && order.members(task.key).size>1){
+            val group=order.members(task.key);offset(0f,false)
+            panels.dockAction("Dismiss all ${group.size} tasks? Unsaved work may be lost.","Dismiss group"){closeGroup(group)}
+            return
         }
+        val from=panel.translationY;val last=card==cardCount-1
+        entering=false
+        if(rootEnabled)root.cancel()
+        // Interpolate each survivor's own position, not a second copy of the deck.
+        glide(0f,1f,{t->
+            panel.translationY=from-(stage.height+from)*t
+            panel.alpha=1f-t*t
+            for(j in 0 until deck.childCount){
+                val v=deck.getChildAt(j);if(v===panel)continue
+                val relative=(v.tag as Int)-card
+                val delta=if(last)1 else if(relative>0)-1 else 0
+                val p=cardPose(relative+delta*t,stage.width,stage.height,stride(false),stacked)
+                v.translationX=p.x;v.translationY=p.y;v.rotation=p.rotation
+                v.scaleX=p.scale;v.scaleY=p.scale;v.alpha=p.alpha
+                if(p.alpha>0f)v.visibility=View.VISIBLE
+            }
+        }) {
+            closing=false
+            if(task==null){
+                if(card in recents.indices){recents.removeAt(card);saveRecent()}
+                renderCards()
+            }
+        }
+        closing=motion!=null
+        if(task!=null)actOnTask(task.key,true)
     }
     private var lastTap=-1000L
     private var lastX=0f
@@ -975,6 +1060,7 @@ class HomeActivity : Activity() {
     private var drag=Drag.WAIT
     private var velocity:VelocityTracker?=null
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if(opening!=null || closing)return true
         if(dockDrag.active){
             if(event.actionMasked==MotionEvent.ACTION_DOWN) dockDrag.cancel()
             else {
@@ -985,7 +1071,7 @@ class HomeActivity : Activity() {
                 dockDrag.handle(event);return true
             }
         }
-        if(pendingTask && expansion>0f)return true
+        if(pendingTask)return true
         if(panels.visible) return super.dispatchTouchEvent(event)
         val x=event.rawX; val y=event.rawY
         if(event.actionMasked==MotionEvent.ACTION_DOWN) {

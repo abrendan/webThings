@@ -48,7 +48,7 @@ class WaveService:Service(){
                 background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.WHITE,0xffa3b5be.toInt())).apply {
                     cornerRadius=dp(4).toFloat();setStroke(dp(1),0x99000000.toInt())
                 };elevation=dp(3).toFloat()
-            },FrameLayout.LayoutParams(dp(56),dp(6),Gravity.CENTER))
+            },FrameLayout.LayoutParams(dp(56),dp(5),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {bottomMargin=dp(5)})
             setOnTouchListener {_,event-> gesture(event);true}
         }
         registerReceiver(screen,IntentFilter(Intent.ACTION_SCREEN_OFF).apply {addAction(Intent.ACTION_USER_PRESENT);addAction(Intent.ACTION_SCREEN_ON)})
@@ -73,7 +73,7 @@ class WaveService:Service(){
                 (if(touch) WindowInsets.Type.mandatorySystemGestures() or WindowInsets.Type.systemGestures() else 0))
             if(touch)setFitInsetsIgnoringVisibility(true)
         }
-        if(touch)y=dp(if(enabled(Shortcut.RAISE))36 else 12)
+        if(touch)y=dp(if(enabled(Shortcut.RAISE))24 else 0)
     }
     private fun refresh(){
         if(!available){disable("Display over other apps is off.");return}
@@ -101,20 +101,21 @@ class WaveService:Service(){
         }
     }
     private val waveTimeout=Runnable {if(!pressed)cancel()}
-    internal fun nativeWave(release:Boolean,index:Int){
+    internal fun nativeWave(release:Boolean,index:Int,pose:Int){
         if(pressed || !available || homeVisible || locked || !enabled(Shortcut.WAVE))return
         grip.removeCallbacks(waveTimeout)
         if(!release){
             if(!showLayer())return
             val w=resources.displayMetrics.widthPixels
-            layer?.wave((index+.5f)*w/5,if(index<0)0f else dp(54).toFloat())
+            if(pose in 1..65535)layer?.wave(((pose shr 8)+.5f)*w/256f,(pose and 255)*density,index.takeIf {it>=0})
+            else layer?.wave((index+.5f)*w/5,if(index<0)0f else dp(54).toFloat())
             grip.postDelayed(waveTimeout,4000)
         }else{
             val choice=layer?.targets?.getOrNull(index);val shown=layer!=null
             cancel()
             if(shown && index>=0)grip.postDelayed({
                 if(!locked && available && companionLink.active){if(index==4)home(true) else if(choice!=null)launch(choice)}
-            },180)
+            },65)
         }
     }
     private fun gesture(e:MotionEvent){
@@ -122,7 +123,7 @@ class WaveService:Service(){
         x=e.rawX;y=e.rawY
         if(e.actionMasked==MotionEvent.ACTION_DOWN){
             cancel();pressed=true;startX=x;startY=y;holdY=y
-            if(enabled(Shortcut.WAVE))grip.postDelayed(hold,360)
+            if(enabled(Shortcut.WAVE))grip.postDelayed(hold,270)
             return
         }
         if(!pressed)return
@@ -135,7 +136,7 @@ class WaveService:Service(){
             }
             if(abs(y-holdY)>dp(9) || (up>dp(19) && startY-holdY<=dp(19))){
                 grip.removeCallbacks(hold);holdY=y
-                if(up>dp(19))grip.postDelayed(hold,330)
+                if(up>dp(19))grip.postDelayed(hold,230)
             }
             if(!previewing && up>dp(16) && abs(dx)<up && (enabled(Shortcut.HOME)||enabled(Shortcut.DRAWER))){
                 previewing=true

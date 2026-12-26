@@ -26,6 +26,7 @@ internal class WaveLayer(c:Context):FrameLayout(c){
     private var amount=0f
     private var horizontal=0f
     private var hasWave=false
+    private var hasLabel=false
     private var selected:Int?=null
     private var slots=listOf<ImageView>()
     val targets=mutableListOf<Intent?>()
@@ -109,16 +110,19 @@ internal class WaveLayer(c:Context):FrameLayout(c){
             addView(icon,LayoutParams(side,side,Gravity.BOTTOM or Gravity.LEFT));icon
         }
     }
-    fun wave(x:Float,up:Float){
+    fun wave(x:Float,up:Float,index:Int?=waveIndex(x,resources.displayMetrics.widthPixels,up,density)){
         if(!hasWave)buildDock()
         val w=resources.displayMetrics.widthPixels
-        val index=waveIndex(x,w,up,density)
         if(selected!=index)performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        selected=index;message.text=index?.let {slots[it].contentDescription} ?: "Cancel";message.visibility=VISIBLE
+        if(selected!=index || !hasLabel){
+            selected=index;message.text=index?.let {slots[it].contentDescription} ?: "Cancel";message.visibility=VISIBLE;hasLabel=true
+        }
         slots.forEachIndexed {i,icon->
             val center=(i+.5f)*w/5;val peak=exp(-((center-x)/(w*.20f)).pow(2))
             icon.translationX=center-icon.layoutParams.width/2
-            icon.animate().translationY(-dp(10)-dp(42)*peak).scaleX(1+.22f*peak).scaleY(1+.22f*peak).setDuration(90).start()
+            val lift=(up+dp(15)).coerceIn(dp(36).toFloat(),max(dp(36),resources.displayMetrics.heightPixels-dp(110)).toFloat())
+            icon.translationY=-dp(7)-lift*peak
+            icon.scaleX=1+.24f*peak;icon.scaleY=icon.scaleX
         }
     }
 }

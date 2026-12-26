@@ -70,7 +70,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
                 setPadding(dp(18),0,dp(12),0); action { hide(); item.select() }
             },fill,dp(46))
         }
-        layer.addView(scroll,FrameLayout.LayoutParams(minOf(dp(226),screen.width-dp(18)),wrap,Gravity.TOP or Gravity.RIGHT).apply {rightMargin=dp(7)})
+        layer.addView(scroll,FrameLayout.LayoutParams(minOf(dp(226),screen.width-dp(18)),wrap,Gravity.TOP or Gravity.LEFT).apply {leftMargin=dp(7)})
         scroll.translationY=-dp(42).toFloat();scroll.alpha=0f
         scroll.animate().translationY(0f).alpha(1f).setDuration(190).start()
     }
@@ -156,7 +156,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
                 content.addView(status,fill,wrap)
             }
         }
-        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold and drag an app to pin it or swap dock slots. Hold and release a dock shortcut to delete it.\n\nwebThings 1.4.2 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
+        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold and drag an app to pin it or swap dock slots. Hold and release a dock shortcut to delete it.\n\nwebThings 1.4.3 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
     }
     private fun button(caption:String,green:Boolean=false,click:()->Unit)=text(caption,15,true).apply {
         gravity=Gravity.CENTER; minimumHeight=dp(45)

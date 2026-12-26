@@ -26,23 +26,33 @@ internal class CompanionLink(private val service:WaveService){
         private set
     var active=false
         private set
-    private val timeout=Runnable {if(!active){state="No reply · handle mode";uid=-1}}
+    private val timeout=Runnable {if(!active){state="No reply · check LSPosed scope and reboot";runCatching {broadcast(Intent().putExtra("stop",true))};uid=-1}}
     private val endpoint=Messenger(Handler(Looper.getMainLooper()){msg->
         if(uid<0 || msg.sendingUid!=uid || !prefs.getBoolean("companion",false) || !prefs.getBoolean("plus",false))return@Handler true
         when(msg.what){
-            1->if(msg.arg1==attempt){main.removeCallbacks(timeout);state="Connected";active=true}
-            2,3->if(active && msg.arg1 in -1..4)service.nativeWave(msg.what==3,msg.arg1)
+            1->if(msg.arg1==attempt){main.removeCallbacks(timeout);val bits=msg.arg2
+                val features=listOf("Bottom swipe","Home animation","Wave","Overview button").filterIndexed {i,_->bits and (1 shl i)!=0}
+                active=bits==0 || features.isNotEmpty()
+                state=when {
+                    bits==0->"Connected · update companion"
+                    !active->"Linked · no compatible Quickstep features"
+                    else->"Connected · "+features.joinToString(" · ")
+                }}
+            2,3->if(active && msg.arg1 in -1..4)service.nativeWave(msg.what==3,msg.arg1,msg.arg2)
             4->{active=false;uid=-1;state="Set webThings as Home"}
         };true
     })
     private fun broadcast(intent:Intent){
         if(Build.VERSION.SDK_INT>=34)service.sendBroadcast(intent.setAction("com.abrendan.webthings.ROOT_PLUS_V1").setPackage(HOST),
-            "android.permission.MANAGE_ACTIVITY_TASKS",BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle())
+            null,BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle())
     }
     fun connect(){
         if(!prefs.getBoolean("companion",false)){stop();return}
         if(!installed(service) || target.isEmpty){stop();state="Not available";return}
         try {
+            if(!service.getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_HOME)){
+                stop();state="Set webThings as Home";return
+            }
             val info=service.packageManager.getApplicationInfo(HOST,0)
             if(!info.enabled || info.flags and ApplicationInfo.FLAG_SYSTEM==0){stop();state="Unsupported launcher";return}
             uid=info.uid;attempt++;active=false;state="Checking…"

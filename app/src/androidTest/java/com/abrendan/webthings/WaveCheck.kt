@@ -30,6 +30,7 @@ class WaveCheck:Instrumentation(){
         val result=runCatching {
             val home=startActivitySync(Intent(targetContext,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             waitFor("home"){home.hasWindowFocus()}
+            com.abrendan.webthings.companion.checkLink(home.application)
             // Simulate Quickstep's v1 callback, including its correlation token.
             val token=ParcelUuid(java.util.UUID.randomUUID())
             val target=android.graphics.RectF(60f,80f,600f,650f)
@@ -66,6 +67,11 @@ class WaveCheck:Instrumentation(){
             waitFor("Wave icons"){find {it is ImageView && it.contentDescription=="Launcher"}!=null}
             send(MotionEvent.ACTION_MOVE,272,-125)
             waitFor("selected arrow"){find {it is TextView && it.text.toString()=="Launcher"}!=null}
+            val arrow=checkNotNull(find {it is ImageView && it.contentDescription=="Launcher"})
+            var before=0f
+            runOnMainSync {before=arrow.translationY}
+            send(MotionEvent.ACTION_MOVE,272,-175)
+            runOnMainSync {check(arrow.translationY<before-20f){"Wave did not follow vertical drag"}}
             send(MotionEvent.ACTION_MOVE,0,0);send(MotionEvent.ACTION_UP,0,0)
             waitFor("cancel dock"){find {it is ImageView && it.contentDescription=="Launcher"}==null}
             runOnMainSync {WaveService.visibility(true)}

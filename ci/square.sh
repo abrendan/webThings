@@ -33,6 +33,9 @@ tap() {
 }
 trap 'adb logcat -d -b crash; if test -e /tmp/screen.xml; then grep -oE "text=\"[^\"]+\"" /tmp/screen.xml |head -45;fi' EXIT
 sleep 2
+screen
+read -r menuX menuY <<< "$(locate 'webThings ▾')"
+((menuX < 240))
 tap 'webThings ▾'
 tap 'Settings'
 tap 'Launcher mode'
@@ -88,6 +91,8 @@ PY
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell appops set com.abrendan.webthings SYSTEM_ALERT_WINDOW allow
 adb shell pm grant com.abrendan.webthings android.permission.POST_NOTIFICATIONS
+adb shell cmd package set-home-activity com.abrendan.webthings/.HomeActivity
+adb shell settings put global animator_duration_scale 1
 adb shell am instrument -w com.abrendan.webthings.test/com.abrendan.webthings.WaveCheck | tee /tmp/wave-result
 grep -q WAVE_CHECK_OK /tmp/wave-result
 
