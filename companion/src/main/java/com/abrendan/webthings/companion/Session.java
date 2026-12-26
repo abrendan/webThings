@@ -20,6 +20,9 @@ final class Session extends BroadcastReceiver {
     private final Handler handler=new Handler(Looper.getMainLooper());
     final RectF card=new RectF();
     boolean wave,recents,direct;
+    private long lastDirect;
+    void directMotion(){lastDirect=SystemClock.uptimeMillis();}
+    boolean recentlyHandled(){return lastDirect!=0 && SystemClock.uptimeMillis()-lastDirect<440;}
     void attach(Application context){
         if(host!=null)detach();
         host=context;context.registerReceiver(this,new IntentFilter(LINK),Context.RECEIVER_EXPORTED);

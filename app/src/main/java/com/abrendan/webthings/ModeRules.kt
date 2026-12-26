@@ -11,7 +11,6 @@ internal enum class Shortcut(val title:String,val help:String){
     HINT("Navigation hint","Show the silver webThings bar. Turning it off keeps the same touch area active above Android navigation."),
     RAISE("Raise gesture area","Move the handle another 24 dp up if Android still takes your swipes."),
     HOME("Pull for cards","Swipe up a short distance and release. Slide back to cancel."),
-    DRAWER("Long pull for apps","Swipe nearly halfway up the display to open the drawer."),
     WAVE("Wave Launcher","Hold still on the handle or pause after a short pull. Slide up and across the dock. Release on an icon. Return to the bottom to cancel."),
     SWITCH("Quick switch","Flick left for the previous task, right to cycle the other way."),
     EXPAND("Pull a card down","Drag down on the center card to expand it. Swipe up to dismiss."),
@@ -22,7 +21,6 @@ internal fun pullAction(dx:Float,up:Float,height:Float,density:Float,enabled:(Sh
     val range=pullRange(height,density)
     return when {
         abs(dx)>max(abs(up)*1.25f,38*density) -> Shortcut.SWITCH.takeIf(enabled)
-        up>=range && enabled(Shortcut.DRAWER) -> Shortcut.DRAWER
         up>=min(38*density,range*.33f) && enabled(Shortcut.HOME) -> Shortcut.HOME
         else -> null
     }

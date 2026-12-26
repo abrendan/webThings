@@ -23,7 +23,12 @@ final class OverviewFallback implements Application.ActivityLifecycleCallbacks {
     private void checkFocus(){
         Activity a=current;
         if(a==null || a.isFinishing() || a.isDestroyed() || a.isInMultiWindowMode() || !session.recents || !session.active())return;
-        if(a.hasWindowFocus())session.openHome();
+        if(!a.hasWindowFocus())return;
+        if(session.recentlyHandled()){
+            // Do not start a second Home transition during a direct handoff.
+            a.getWindow().getDecorView().postDelayed(check,450);return;
+        }
+        if(session.openHome())session.send(7,1);
     }
     @Override public void onActivityPostResumed(Activity a){
         if(!OVERVIEW.equals(a.getClass().getName()) || !session.recents || !session.connected())return;

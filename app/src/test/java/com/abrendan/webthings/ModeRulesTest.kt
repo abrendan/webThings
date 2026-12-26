@@ -10,10 +10,11 @@ class ModeRulesTest {
             assertTrue(maximum<h*.5f)
             assertNull(pullAction(0f,5*d,h,d){true})
             assertEquals(Shortcut.HOME,pullAction(0f,maximum*.55f,h,d){true})
-            assertEquals(Shortcut.DRAWER,pullAction(0f,maximum,h,d){true})
+            assertEquals(Shortcut.HOME,pullAction(0f,maximum,h,d){true})
             assertEquals(Shortcut.SWITCH,pullAction(-80*d,0f,h,d){true})
             assertNull(pullAction(80*d,0f,h,d){false})
-            assertEquals(Shortcut.HOME,pullAction(0f,maximum,h,d){it!=Shortcut.DRAWER})
+            assertEquals(Shortcut.HOME,pullAction(0f,h,h,d){true})
+            assertNull(pullAction(0f,h,h,d){it!=Shortcut.HOME})
             assertNull(waveIndex(20f,720,1f,d));assertNull(waveIndex(-1f,720,200f,d))
             for(i in 0..4)assertEquals(i,waveIndex((i+.5f)*144,720,80*d,d))
         }

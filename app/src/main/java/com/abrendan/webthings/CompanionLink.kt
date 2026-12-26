@@ -22,6 +22,9 @@ internal class CompanionLink(private val service:WaveService){
     private val main=Handler(Looper.getMainLooper())
     private var uid=-1
     private var attempt=0
+    var lastHome="No Home gesture recorded yet"
+        private set
+    fun homeRoute(route:String){lastHome=route}
     var state="Off"
         private set
     var active=false
@@ -31,7 +34,9 @@ internal class CompanionLink(private val service:WaveService){
         if(uid<0 || msg.sendingUid!=uid || !prefs.getBoolean("companion",false) || !prefs.getBoolean("plus",false))return@Handler true
         when(msg.what){
             1->if(msg.arg1==attempt){main.removeCallbacks(timeout);val bits=msg.arg2
-                val features=listOf("Bottom swipe","Home animation","Wave","Overview button","Recents fallback","Direct pull").filterIndexed {i,_->bits and (1 shl i)!=0}
+                val features=listOf("Bottom swipe","Home animation","Wave","Overview button","Recents fallback only","Direct pull").filterIndexed {i,_->
+                    bits and (1 shl i)!=0 && (i!=4 || bits and 33==0)
+                }
                 active=bits==0 || features.isNotEmpty()
                 state=when {
                     bits==0->"Connected · update companion"
@@ -40,6 +45,7 @@ internal class CompanionLink(private val service:WaveService){
                 }}
             2,3->if(active && msg.arg1 in -1..4)service.nativeWave(msg.what==3,msg.arg1,msg.arg2)
             5,6->if(active && msg.arg1 in -1..512 && prefs.getBoolean("nativeRecents",true))service.nativePull(msg.what==6,msg.arg1)
+            7->if(active)when(msg.arg1){1->homeRoute("Recents fallback");2->homeRoute("Quickstep → Home")}
             4->{active=false;uid=-1;state="Set webThings as Home"}
         };true
     })
@@ -66,6 +72,6 @@ internal class CompanionLink(private val service:WaveService){
     fun stop(){
         main.removeCallbacks(timeout)
         if(uid>=0)runCatching {broadcast(Intent().putExtra("stop",true))}
-        uid=-1;active=false;state="Off"
+        uid=-1;active=false;state="Off";lastHome="No Home gesture recorded yet"
     }
 }

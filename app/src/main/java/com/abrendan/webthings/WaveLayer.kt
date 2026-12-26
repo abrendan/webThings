@@ -24,6 +24,16 @@ internal class WaveLayer(c:Context):FrameLayout(c){
     private var radius=0f
     private var image=false
     private var amount=0f
+    private var follow=1f
+    private var easing:android.animation.ValueAnimator?=null
+    private fun animateProgress(from:Float,to:Float,ms:Long,frame:(Float)->Unit){
+        easing?.cancel()
+        easing=android.animation.ValueAnimator.ofFloat(from,to).apply {
+            duration=ms;interpolator=android.view.animation.DecelerateInterpolator(1.5f)
+            addUpdateListener {frame(it.animatedValue as Float)};start()
+        }
+    }
+    override fun onDetachedFromWindow(){easing?.cancel();super.onDetachedFromWindow()}
     private var horizontal=0f
     private val ribbon=WaveRibbon(c)
     private var hasWave=false
@@ -46,17 +56,21 @@ internal class WaveLayer(c:Context):FrameLayout(c){
     fun snapshot(card:RootCard?){
         if(hasWave)return
         val frame=card?.image ?: return fallback()
-        image=true;photo.setImageBitmap(frame);photo.visibility=VISIBLE;transform(amount)
+        image=true;photo.setImageBitmap(frame);photo.visibility=VISIBLE
+        // Ease a late frame into the current drag instead of jumping to the finger.
+        follow=0f;transform(amount)
+        animateProgress(0f,1f,85){follow=it;transform(amount)}
     }
-    private fun transform(value:Float){
-        amount=value
+    private fun transform(progress:Float){
+        amount=progress
+        val value=progress*follow
         if(!image)return
         val w=width.coerceAtLeast(1);val h=height.coerceAtLeast(1)
         val area=(h-dp(32+dockIconDp(resources.configuration.screenWidthDp,resources.configuration.screenHeightDp)+10)).coerceAtLeast(1)
         val layout=Layout(w,area,density)
         val stacked=prefs.getBoolean("stacked",false)
         val cw=if(stacked) min(w*.56f,area*.83f) else layout.cardWidth.toFloat()
-        val ch=if(stacked) min(area*.7f,cw*1.5f) else layout.cardHeight.toFloat()
+        val ch=((if(stacked) min(area*.7f,cw*1.5f) else layout.cardHeight.toFloat())-dp(27)).coerceAtLeast(1f)
         val pose=cardPose(0f,w,area,1,stacked)
         backdrop.alpha=(value*3).coerceIn(0f,1f)
         val sx=1f-(1-cw/w)*value;val sy=1f-(1-ch/h)*value
@@ -65,26 +79,23 @@ internal class WaveLayer(c:Context):FrameLayout(c){
         photo.scaleX=scale;photo.scaleY=scale
         val padX=(w*(1-sx/scale)*.5f).roundToInt();val padY=(h*(1-sy/scale)*.5f).roundToInt()
         crop.set(padX,padY,w-padX,h-padY);radius=dp(14)*value/scale
-        photo.translationX=(pose.x+horizontal*.12f)*value;photo.translationY=(dp(32)+area*.5f-h*.5f+pose.y)*value
+        photo.translationX=(pose.x+horizontal*.12f)*value;photo.translationY=(dp(32)+area*.5f-h*.5f+pose.y+dp(27)*.5f)*value
         photo.rotation=pose.rotation*value;photo.invalidateOutline()
     }
     fun pull(up:Float,dx:Float,action:Shortcut?,range:Float){
         horizontal=dx;transform((up/(range*.8f)).coerceIn(0f,1f))
-        message.text=when(action){
-            Shortcut.HOME->"Release for cards"
-            Shortcut.DRAWER->"Release for all apps"
-            Shortcut.SWITCH->if(dx<0)"Previous app" else "Next app"
-            else->"Release to cancel"
-        };message.visibility=VISIBLE
+        message.visibility=if(action==Shortcut.SWITCH)VISIBLE else GONE
+        if(action==Shortcut.SWITCH)message.text=if(dx<0)"Previous app" else "Next app"
     }
     fun settle(home:Boolean){
         message.visibility=GONE
-        if(image)android.animation.ValueAnimator.ofFloat(amount,if(home)1f else 0f).apply {
-            duration=155;addUpdateListener {transform(it.animatedValue as Float)};start()
-        }
+        if(!image)return
+        val start=amount*follow
+        follow=1f
+        animateProgress(start,if(home)1f else 0f,135,::transform)
     }
     private fun buildDock(){
-        hasWave=true;fallback();setBackgroundColor(0x30000000);addView(ribbon,2,LayoutParams(-1,-1))
+        hasWave=true;easing?.cancel();fallback();setBackgroundColor(0x30000000);addView(ribbon,2,LayoutParams(-1,-1))
         val side=min(dp(58),resources.displayMetrics.widthPixels/6)
         val defaults=listOf(Intent(Intent.ACTION_DIAL))+listOf(Intent.CATEGORY_APP_CONTACTS,Intent.CATEGORY_APP_EMAIL,Intent.CATEGORY_APP_CALENDAR).map {Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,it)}
         val style=prefs.getString("style","Glassworks")

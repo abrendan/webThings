@@ -32,6 +32,7 @@ class WaveService:Service(){
     private var pressed=false;private var wave=false;private var previewing=false
     private var holdY=0f
     private var directPull=false
+    private var landing:WaveLayer?=null
     private var frame:RootCard?=null
     private val up get()=startY-y
     private val height get()=resources.displayMetrics.heightPixels.toFloat()
@@ -78,7 +79,18 @@ class WaveService:Service(){
     }
     private fun refresh(){
         if(!available){disable("Display over other apps is off.");return}
+        if(homeVisible && !locked && landing!=null && landing===layer){
+            // Keep the retiring surface until the first Home draw, not the
+            // beginning of onResume. The grip should no longer be interactive.
+            if(grip.parent!=null)runCatching {wm.removeViewImmediate(grip)}
+            val view=landing ?: return
+            view.postDelayed({if(view===landing && homeVisible){
+                view.animate().alpha(0f).setDuration(75).withEndAction {if(view===layer)cancel()}.start()
+            }},68)
+            return
+        }
         if(homeVisible || locked){hide();return}
+        if(landing!=null)cancel()
         grip.getChildAt(0).visibility=if(enabled(Shortcut.HINT))View.VISIBLE else View.INVISIBLE
         if(grip.parent==null)try {wm.addView(grip,params(dp(104),dp(if(enabled(Shortcut.RAISE))30 else 17),true))}catch(_:RuntimeException){disable("Android could not attach the handle.")}
     }
@@ -86,7 +98,7 @@ class WaveService:Service(){
     private fun disable(reason:String){problem=reason;prefs.edit().putBoolean("plus",false).apply();hide();stopSelf()}
     override fun onDestroy(){companionLink.stop();if(instance===this)instance=null;unregisterReceiver(screen);hide();root.shutdown();super.onDestroy()}
     private fun cancel(){
-        directPull=false;grip.removeCallbacks(waveTimeout);frame=null;pressed=false;wave=false;previewing=false;grip.removeCallbacks(hold);root.cancel()
+        landing=null;directPull=false;grip.removeCallbacks(waveTimeout);frame=null;pressed=false;wave=false;previewing=false;grip.removeCallbacks(hold);root.cancel()
         layer?.let {v-> v.animate().cancel();if(v.parent!=null)runCatching{wm.removeViewImmediate(v)}};layer=null
     }
     private fun showLayer():Boolean {
@@ -108,7 +120,7 @@ class WaveService:Service(){
         if(distanceDp<0){if(directPull)cancel();return}
         val distance=distanceDp*density
         val range=pullRange(height,density)
-        // A full bottom-edge swipe means Home, not the handle's long-pull drawer.
+        // Pull length never selects the drawer inside an app.
         val action=pullAction(0f,distance,height,density){it==Shortcut.HOME && enabled(it)}
         grip.removeCallbacks(waveTimeout)
         if(!release){
@@ -131,7 +143,7 @@ class WaveService:Service(){
             // Allow Quickstep to finish its cancel before asking Android to show HOME.
             grip.postOnAnimation {
                 if(!pressed && !locked && !homeVisible && layer===current && available && companionLink.active)
-                    home(false)
+                    home(false,true)
             }
         }
         grip.postDelayed({if(layer===current)cancel()},if(commit)650L else 170L)
@@ -174,7 +186,7 @@ class WaveService:Service(){
                 grip.removeCallbacks(hold);holdY=y
                 if(up>dp(19))grip.postDelayed(hold,230)
             }
-            if(!previewing && up>dp(16) && abs(dx)<up && (enabled(Shortcut.HOME)||enabled(Shortcut.DRAWER))){
+            if(!previewing && up>dp(16) && abs(dx)<up && enabled(Shortcut.HOME)){
                 previewing=true
                 root.execute("gesture",fail={if(pressed && !wave)layer?.fallback()}) {cards->
                     if(pressed && !wave && !locked){frame=cards.firstOrNull();layer?.snapshot(frame)}
@@ -190,16 +202,22 @@ class WaveService:Service(){
                 if(index==4)home(true) else if(intent!=null)launch(intent)
             } else when(action){
                 Shortcut.SWITCH->{cancel();root.execute(if(dx<0)"switchLeft" else "switchRight",fail={notice("No other task available")}){}}
-                Shortcut.HOME,Shortcut.DRAWER->{
+                Shortcut.HOME->{
                     root.cancel();val current=layer
-                    current?.settle(true);home(action==Shortcut.DRAWER)
+                    current?.settle(true);home(false)
                     grip.postDelayed({if(layer===current)cancel()},650)
                 }
                 else->{val current=layer;current?.settle(false);grip.postDelayed({if(layer===current)cancel()},170)}
             }
         }
     }
-    private fun home(drawer:Boolean){
+    private fun home(drawer:Boolean,direct:Boolean=false){
+        if(!drawer)companionLink.homeRoute(if(direct)"Direct pull" else "webThings handle")
+        if(!drawer && frame?.image!=null){
+            landing=layer
+            val view=landing
+            view?.postDelayed({if(view===landing)cancel()},650)
+        }
         HomeHandoff.begin(drawer,if(wave || drawer)null else frame)
         launch(Intent(this,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }

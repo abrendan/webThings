@@ -70,7 +70,7 @@ public final class CardTransition extends XposedModule {
             install(end,chain->{
                 Object original=chain.proceed();
                 if(original==recents && fallback.isInstance(chain.getThisObject()) && !Boolean.TRUE.equals(chain.getArg(3))
-                        && session.active() && session.recents)return home;
+                        && session.active() && session.recents){session.send(7,2);return home;}
                 return original;
             });
     }

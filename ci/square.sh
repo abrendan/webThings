@@ -80,6 +80,7 @@ def invoke(action):
  tasks=[(integer(),string()) for _ in range(integer())]
  assert tasks and tasks[0][1]=='com.android.settings',tasks
  reason=string();n=integer();frame=f.read(n)
+ if action=="list":open("/tmp/wt-settings-task","w").write(str(tasks[0][0]))
  print(action,reason,n)
  assert reason=='Ready' and n>0 and frame.startswith(b'\xff\xd8')
 invoke('gesture')
@@ -93,7 +94,7 @@ adb shell appops set com.abrendan.webthings SYSTEM_ALERT_WINDOW allow
 adb shell pm grant com.abrendan.webthings android.permission.POST_NOTIFICATIONS
 adb shell cmd package set-home-activity com.abrendan.webthings/.HomeActivity
 adb shell settings put global animator_duration_scale 1
-adb shell am instrument -w com.abrendan.webthings.test/com.abrendan.webthings.WaveCheck | tee /tmp/wave-result
+adb shell am instrument -w -e settingsTask "$(cat /tmp/wt-settings-task)" com.abrendan.webthings.test/com.abrendan.webthings.WaveCheck | tee /tmp/wave-result
 grep -q WAVE_CHECK_OK /tmp/wave-result
 
 # Normal mode without root, on a tall display and a compact landscape display.

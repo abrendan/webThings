@@ -278,6 +278,7 @@ class HomeActivity : Activity() {
         if(!pendingTask && (checking || prefs.getBoolean("root",false))) readTasks()
     }
     override fun onPause(){
+        if(resuming!=null){resuming=null;pendingTask=false}
         if(!launchCommitted)clearOpening();updateTarget();WaveService.instance?.companionLink?.connect()
         super.onPause();WaveService.visibility(false)
     }
@@ -365,6 +366,7 @@ class HomeActivity : Activity() {
         options.add(Option("Default home app"){open(Intent(Settings.ACTION_HOME_SETTINGS))})
         options.add(Option("Root+ setup"){plusGuide()})
         panels.guide("Companion",listOf("Experimental · $status" to "Android 14 targets Zinwa Q25. Android 17 targets Zinwa P26. Physical device testing is pending. Other Launcher3 builds may not match.",
+            "Last Home route" to ((service?.companionLink?.lastHome ?: "Not connected")+". Recents fallback is a backup, not a warning. If it appears here, Android showed Overview first."),
             "1 · Prepare" to "Set webThings as Home. Use LSPosed with modern API 101 or later. Enable the matching companion for com.android.launcher3 only. Restart the phone.",
             "2 · Connect" to "Update both APKs, restart, then connect. Direct pull lets webThings control movement after Android recognizes the swipe. Enable Pull for cards and Wave Launcher in Gestures. Pull up a little, pause for Wave, then slide across and release. Use system motion to revert. Recents fallback alone cannot replace the animation.",
             "Recovery" to "Disconnect here or switch to Root or Normal. If navigation fails, disable the companion in LSPosed and reboot. Never enable it for SystemUI or Android Framework."),options)
@@ -403,7 +405,7 @@ class HomeActivity : Activity() {
         actions.add(Option("All modes"){chooseMode()})
         panels.guide("Root+",listOf("Handle mode · no module needed" to status,
             "Root+ compatibility" to "Targets Zinwa Q25 and P26. Emulator checks only; not physically verified. For system gestures see LSPosed companion below.",
-            "Above the navigation bar" to "Hold the center handle without swiping to open Wave, then slide up to an app. Start above Android’s navigation area. Pull for cards, farther for apps or sideways to switch. Hide the hint or raise the handle in Gestures. Without a compatible companion, Android controls system Recents.",
+            "Above the navigation bar" to "Hold the center handle without swiping to open Wave, then slide up to an app. Start above Android’s navigation area. Pull up for cards at any distance or sideways to switch. Hide the hint or raise the handle in Gestures. Without a compatible companion, Android controls system Recents.",
             "Privacy & recovery" to "Pulling requests a still Android task preview, not live video. Some apps hide overlays. Stop from the notification or choose Normal in Modes. Revoke display permission in Android Settings if needed."),actions)
     }
     private fun gesturePage(plus:Boolean=mode==Mode.PLUS){
@@ -467,14 +469,15 @@ class HomeActivity : Activity() {
                     if(app!=null) image.bindIcon(app,dp(64)) else image.setImageDrawable(packageManager.defaultActivityIcon)
                 }
             }
-            // Don't replay a Home animation when the late bitmap arrives.
-            if(result.firstOrNull()?.status=="Loading")entering=false
-            if(entering && tasks.getOrNull(card)?.image!=null && !drawer && !panels.visible && !tracking && !pendingTask){
+            // The system has already brought Home forward. Never cover Home
+            // again with a late fullscreen snapshot of the app we just left.
+            if(entering && tasks.isNotEmpty()){
                 entering=false
-                deck.postOnAnimation {
-                    if(!tracking && !drawer && !pendingTask && foreground && !panels.visible && motion==null){
-                        expand(1f);glide(1f,0f,::expand)
-                    }
+                if(!drawer && !panels.visible && !tracking && !pendingTask && motion==null){
+                    deck.animate().cancel()
+                    deck.scaleX=1.055f;deck.scaleY=deck.scaleX;deck.alpha=.6f
+                    deck.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
                 }
             }
         }
@@ -539,15 +542,42 @@ class HomeActivity : Activity() {
         quickSearch.alpha=rest
         wall.scaleX=1+.08f*expansion;wall.scaleY=wall.scaleX
     }
+    private var resuming:TaskKey?=null
+    private fun resumeCard(task:RootCard){
+        if(pendingTask || locked || !foreground)return
+        root.cancel();entering=false;pendingTask=true;resuming=task.key
+        val start=expansion
+        var requested=false
+        fun transfer(){
+            if(requested || resuming!=task.key || !foreground || locked)return
+            requested=true
+            val sent=bringCardForward(this,task.key)
+            // Only retry if the foreground never changed. A stopped/reclaimed
+            // task may need the existing task-validated Recents path instead.
+            stage.postDelayed({
+                if(resuming==task.key){
+                    resuming=null;pendingTask=false
+                    if(foreground && hasWindowFocus() && !locked){
+                        stopMotion();expand(0f);actOnTask(task.key,false)
+                    }
+                }
+            },if(sent)340L else 0L)
+        }
+        // Start the real window switch before the last frames of the zoom.
+        glide(0f,1f,{t->
+            expand(start+(1-start)*t)
+            if(t>=.87f)transfer()
+        },165L){
+            if(!requested){resuming=null;pendingTask=false;expand(0f)}
+        }
+    }
     private fun openCard(){
         val task=tasks.getOrNull(card)
         if(rootEnabled && task!=null){
-            if(pendingTask)return
-            glide(expansion,1f,::expand)
-            actOnTask(task.key,false)
+            resumeCard(task)
         } else {
             val app=recents.getOrNull(card)?.let {id->apps.find {it.id==id}} ?: return
-            glide(expansion,1f,::expand){startEntry(app);expand(0f)}
+            glide(expansion,1f,::expand,165L){startEntry(app,true);expand(0f)}
         }
     }
     private fun closeGroup(keys:List<TaskKey>){
@@ -572,9 +602,7 @@ class HomeActivity : Activity() {
             render(); if(foreground) readTasks()
         }) {
             pendingTask=false
-            if(!close){
-                stage.postDelayed({if(foreground && expansion>0f && !pendingTask)glide(expansion,0f,::expand)},550)
-            } else {
+            if(close){
                 fun reconcile(){
                     if(!foreground || !rootEnabled)return
                     val previous=tasks
@@ -748,9 +776,11 @@ class HomeActivity : Activity() {
         if(opening!=null)return
         launchCard(ImageView(this).apply {bindIcon(app,dp(76))},app.label){startEntry(app)}
     }
-    private fun startEntry(app: Entry) {
+    private fun startEntry(app: Entry,fromCard:Boolean=false) {
         val component = ComponentName.unflattenFromString(app.id) ?: return
-        if(open(Intent.makeMainActivity(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))) {
+        val intent=Intent.makeMainActivity(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        if(fromCard)intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        if(open(intent)) {
             recents.remove(app.id); recents.add(0,app.id); if(recents.size>16) recents.removeAt(16)
             card=0; saveRecent(); show(false)
         } else refresh()
@@ -991,11 +1021,11 @@ class HomeActivity : Activity() {
     private fun stopMotion() {
         motion?.apply { removeAllListeners(); cancel() }; motion=null;closing=false
     }
-    private fun glide(from:Float,to:Float,frame:(Float)->Unit,done:()->Unit={}) {
+    private fun glide(from:Float,to:Float,frame:(Float)->Unit,millis:Long?=null,done:()->Unit={}) {
         stopMotion()
         motion=android.animation.ValueAnimator.ofFloat(from,to).apply {
-            duration=if(drag==Drag.CARD) 220L else 310L
-            interpolator=if(drag==Drag.PAGE)android.animation.TimeInterpolator {snap(it)} else android.view.animation.PathInterpolator(.19f,.77f,.26f,1f)
+            duration=millis ?: if(drag==Drag.CARD) 220L else 310L
+            interpolator=if(millis!=null)android.view.animation.PathInterpolator(.28f,.05f,.45f,1f) else if(drag==Drag.PAGE)android.animation.TimeInterpolator {snap(it)} else android.view.animation.PathInterpolator(.19f,.77f,.26f,1f)
             addUpdateListener { frame(it.animatedValue as Float) }
             addListener(object:android.animation.AnimatorListenerAdapter(){
                 override fun onAnimationEnd(animation:android.animation.Animator){ motion=null; done() }
@@ -1004,6 +1034,7 @@ class HomeActivity : Activity() {
     }
     private var progress=0f
     private fun reveal(value:Float){
+        deck.animate().cancel()
         progress=value
         tray.visibility=if(value==0f) View.GONE else View.VISIBLE
         tray.translationY=(1-value)*stage.height

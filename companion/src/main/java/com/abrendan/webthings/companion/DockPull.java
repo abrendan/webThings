@@ -17,7 +17,7 @@ final class DockPull {
     // Only the first move that Quickstep itself claimed may choose the axis.
     boolean begin(float dx,float up){
         if(!session.direct || up<=Math.abs(dx)*1.25f || !session.active())return false;
-        direct=session.send(5,distance(up));return direct;
+        direct=session.send(5,distance(up));if(direct)session.directMotion();return direct;
     }
     private int slot=-1,pose;
     private float anchor;
@@ -28,6 +28,7 @@ final class DockPull {
         if(session.wave && session.active() && slot>=0)showing=session.send(2,slot,pose);
     }
     boolean consume(MotionEvent e,PointF down){
+        if(direct)session.directMotion();
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_MOVE:
                 DisplayMetrics dm=session.metrics();

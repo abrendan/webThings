@@ -11,7 +11,8 @@ import android.widget.*
 /** Runs in the test APK only. Exercise the real foreground service and WindowManager
  * independently of su; the helper's frame protocol is checked in square.sh. */
 class WaveCheck:Instrumentation(){
-    override fun onCreate(arguments:Bundle?){ super.onCreate(arguments);start() }
+    private var settingsTask=-1
+    override fun onCreate(arguments:Bundle?){ super.onCreate(arguments);settingsTask=arguments?.getString("settingsTask")?.toIntOrNull() ?: -1;start() }
     private fun views(view:View):List<View> = listOf(view) + if(view is ViewGroup)
         (0 until view.childCount).flatMap {views(view.getChildAt(it))} else emptyList()
     private fun find(predicate:(View)->Boolean):View? {
@@ -65,8 +66,16 @@ class WaveCheck:Instrumentation(){
             })
             check(HomeContract.respond(request,target));check(received.await(2,java.util.concurrent.TimeUnit.SECONDS))
             check(!HomeContract.respond(request,target))
+            if(settingsTask>0){
+                var requested=false
+                runOnMainSync {requested=bringCardForward(home,TaskKey(settingsTask,"com.android.settings"))}
+                check(requested)
+                waitFor("live Settings task"){uiAutomation.rootInActiveWindow?.packageName=="com.android.settings"}
+                check(uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME))
+                waitFor("return from Settings"){home.hasWindowFocus()}
+            }
             // Only the throwaway emulator test profile is used. No root grants or device changes.
-            prefs.edit().putBoolean("HINT",true).putBoolean("RAISE",false).putBoolean("root",true).putBoolean("plus",true).putBoolean("WAVE",true).putBoolean("HOME",false).putBoolean("DRAWER",false).commit()
+            prefs.edit().putBoolean("HINT",true).putBoolean("RAISE",false).putBoolean("root",true).putBoolean("plus",true).putBoolean("WAVE",true).putBoolean("HOME",false).commit()
             runOnMainSync {home.startForegroundService(service)}
             waitFor("foreground service"){WaveService.instance!=null}
             check(find {it.contentDescription?.startsWith("webThings •")==true}==null)
@@ -113,7 +122,7 @@ class WaveCheck:Instrumentation(){
         }
         targetContext.stopService(service)
         val restore=prefs.edit()
-        for(key in listOf("root","plus","WAVE","HOME","DRAWER","RAISE","HINT")){
+        for(key in listOf("root","plus","WAVE","HOME","RAISE","HINT")){
             val saved=original[key] as? Boolean
             if(saved==null)restore.remove(key) else restore.putBoolean(key,saved)
         }
