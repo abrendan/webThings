@@ -100,14 +100,21 @@ Choose one under **webThings → Settings → Launcher mode**.
 
 Only give root access to builds you trust, and save your work before flicking away a task. Protected apps show an icon instead of a preview.
 
+### Wave Launcher · Root+ only
+
+Hold the handle near the bottom of the screen while using another app. When the dock appears, slide your finger across the wave and lift to open the highlighted app. Slide back down to cancel.
+
+<div align="center">
+<img src="docs/screenshots/wave.png" width="340" alt="Root+ Wave Launcher with the selected dock shortcut raised above the others">
+</div>
+
 ### Root+ system gestures (experimental)
 
-The Full edition can optionally hook into Android's own swipe-up gesture through [LSPosed](https://github.com/LSPosed/LSPosed) (API 101 or newer). It targets Android 14 on the Zinwa Q25 and Android 17 on the Zinwa P26. Other system launchers may not work. The Root+ handle works without it.
+The Full edition can optionally hook into Android's own swipe-up gesture through [LSPosed](https://github.com/LSPosed/LSPosed) (API 101 or newer). It's tested on Android 14 on the Zinwa Q25 and on Android 17 on the Zinwa P26. Other system launchers may not work. The Root+ handle works without it.
 
 1. Set webThings as your Home app, start Root+ and check that navigation works.
-2. If you have an old separate webThings companion app, disable and uninstall it.
-3. In LSPosed, enable webThings for **`com.android.launcher3` only**, then reboot.
-4. Open **Root+ setup → LSPosed integration** and tap **Connect module**.
+2. In LSPosed, enable webThings for **`com.android.launcher3` only**, then reboot.
+3. Open **Root+ setup → LSPosed integration** and tap **Connect module**.
 
 If navigation misbehaves, switch to Normal or Root, or disable webThings in LSPosed and reboot. Know how to use your root manager's recovery options before trying this.
 
@@ -140,4 +147,4 @@ Copyright © 2026 abrendan. webThings is free software under the [GNU General Pu
 
 ---
 
-<sub>Screenshots were taken on an Android 14 emulator in Normal mode. Original wallpaper and icon artwork. Inspired by webOS; not affiliated with or endorsed by Palm or HP.</sub>
+<sub>Screenshots were taken on an Android 14 emulator. The Root+ Wave Launcher is shown over the Flowers wallpaper; the other screenshots show Normal mode. Original wallpaper and icon artwork. Inspired by webOS; not affiliated with or endorsed by Palm or HP.</sub>
