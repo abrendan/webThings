@@ -190,7 +190,12 @@ class HomeActivity : Activity() {
     private var reopenSettings=false
     private lateinit var bar:FrameLayout
     private fun applyStatusBar(){
-        if(androidBar)return
+        // recreate() keeps the window, so showing the bar must be explicit too.
+        if(androidBar){
+            if(android.os.Build.VERSION.SDK_INT>=30) window.insetsController?.show(WindowInsets.Type.statusBars())
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            return
+        }
         if(android.os.Build.VERSION.SDK_INT>=30) window.insetsController?.apply {
             hide(WindowInsets.Type.statusBars())
             systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
