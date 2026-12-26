@@ -1,6 +1,6 @@
 package com.abrendan.webthings
 
-internal enum class Drag { WAIT, PAGE, TRAY, CARD }
+internal enum class Drag { WAIT, PAGE, TRAY, CARD, EXPAND }
 internal fun dragFor(dock:Boolean, card:Boolean, dx:Float, dy:Float):Drag = when {
     dock -> Drag.TRAY
     kotlin.math.abs(dx)>kotlin.math.abs(dy) -> Drag.PAGE

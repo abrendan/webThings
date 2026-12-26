@@ -89,6 +89,46 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
         body.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(270).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
         return content
     }
+    private fun LinearLayout.note(body:String){
+        spaced(text(body,14).apply {typeface=Typeface.DEFAULT;setPadding(dp(6),dp(4),dp(6),dp(4));setLineSpacing(0f,1.1f)})
+    }
+    fun modes(current:Mode,select:(Mode)->Unit){
+        val content=page("Modes",false)
+        content.note("Choose how webThings handles open apps. You can switch back at any time.")
+        Mode.entries.forEach {mode->
+            val active=mode==current
+            val box=column().apply {
+                background=if(active)surface(0xfffafff2,0xffdae8c7) else surface(0xffffffff,0xffedeeeb)
+                setPadding(dp(12),dp(12),dp(12),dp(13))
+                addView(text(mode.title+if(active)"   ·   Active" else "",18).apply {if(active)setTextColor(0xff386c22.toInt())},fill,wrap)
+                note(mode.detail)
+                if(!active || mode==Mode.PLUS)spaced(button(if(mode==Mode.PLUS)"Root+ setup" else "Use ${mode.title}",!active){select(mode)})
+            }
+            content.spaced(box)
+        }
+        content.note("Both root modes use still previews kept in memory. Protected apps show an icon instead. This app cannot root your phone.")
+    }
+    fun guide(title:String,steps:List<Pair<String,String>>,actions:List<Option>){
+        val content=page(title,false)
+        for((head,body) in steps){
+            content.spaced(text(head,16).apply {setTextColor(0xff366479.toInt())});content.note(body)
+        }
+        actions.forEachIndexed {i,item->content.spaced(button(item.title,i==0,item.select))}
+    }
+    fun gestures(items:List<Shortcut>,enabled:(Shortcut)->Boolean,toggle:(Shortcut)->Unit){
+        val content=page("Gestures",false)
+        for(item in items){
+            val row=column().apply {
+                background=surface(0xffffffff,0xffedeeeb);setPadding(dp(12),dp(9),dp(12),dp(10))
+                addView(text(item.title,16),fill,wrap);note(item.help)
+                val switch=android.widget.Switch(host).apply {
+                    text="Enabled";isChecked=enabled(item);minimumHeight=dp(42);setTextColor(0xff335447.toInt());contentDescription=item.title
+                    setOnCheckedChangeListener {_,_->toggle(item)}
+                }
+                addView(switch,fill,wrap)
+            };content.spaced(row)
+        }
+    }
     fun settings(groups:List<Pair<String,List<Option>>>,summary:String){
         val content=page("Settings",false)
         for((heading,items) in groups){
@@ -114,7 +154,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
                 content.addView(status,fill,wrap)
             }
         }
-        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold and drag an app to pin it or swap dock slots. Hold and release a dock shortcut to delete it.\n\nwebThings 1.3.4 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
+        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold and drag an app to pin it or swap dock slots. Hold and release a dock shortcut to delete it.\n\nwebThings 1.4.0 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
     }
     private fun button(caption:String,green:Boolean=false,click:()->Unit)=text(caption,15,true).apply {
         gravity=Gravity.CENTER; minimumHeight=dp(45)

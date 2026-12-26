@@ -21,9 +21,15 @@ Open webThings, tap **webThings → Settings → Default home app**, and select 
 
 Design references: the supplied Palm Pre photos and [Ars Technica’s webOS review](https://arstechnica.com/gadgets/2009/06/ars-palm-pre-review). Original wallpaper and launcher artwork. Not affiliated with Palm.
 
-## Optional Root mode — 1.3.4
+## Modes · 1.4.0
 
-On an already-rooted Android 12+ phone, choose **webThings → Settings → Root mode · Off → Request root** and approve in your superuser manager. This does not root the phone. Only grant access to builds you trust. Choose **Root mode · On** to return to normal mode; revoke the grant separately in your root manager if desired.
+Open **webThings → Settings → Launcher mode**. Normal uses local shortcuts. Root requires an already-rooted Android 12+ device. Approve the prompt in your superuser manager. Only grant access to builds you trust. Return to Normal to stop using root, and revoke permission separately in the manager if desired.
+
+Root+ adds a visible gesture handle to Root. No module or reboot. In **Root+ setup**, request root, open Android’s Display over other apps list, select webThings and allow it, then come back and start Root+. Enable notifications for a stop button. The handle is hidden on Home, on the lock screen and where Android disallows overlays. Stop it via the notification or switch modes. On Android 14+ the user-started handle runs as a special-use foreground service; Play distribution requires policy declarations and review.
+
+Pull the silver handle up for cards, farther for the drawer, or retreat to cancel. Pause partway to bring up Wave; slide onto a dock icon and release. Flick left to return to the previous Android task or right to cycle to the oldest. Customize these shortcuts in **Gestures**. The original system navigation bar and Recents implementation are not changed. A deliberate pull requests a still Recents frame of the current task. Frames may not arrive before short gestures end. This is not a live surface or a Quickstep replacement.
+
+Pull the center card down to open it. Hold a Root card to reorder or group tasks. Hold a group to pick its front card or separate it. A group swipe asks for confirmation before removing all its tasks. Positions and groups last for the launcher session. Disable **Card groups** to show every task individually.
 
 The launcher requests up to 24 standard Android Recents tasks from the current profile on return to Home. This includes resumable tasks even if Android reclaimed their process. Tap a card to resume its exact task, or flick it upward to remove it like Android Recents. Save work before dismissing; this is not a force-stop. Swiping up from the dock opens the drawer in either mode.
 

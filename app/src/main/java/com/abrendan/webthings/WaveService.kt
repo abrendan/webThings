@@ -1,0 +1,138 @@
+package com.abrendan.webthings
+
+import android.app.*
+import android.content.*
+import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.os.*
+import android.provider.Settings
+import android.view.*
+import android.widget.*
+import kotlin.math.*
+
+/** Opt-in visible handle, not a replacement for SystemUI or an input monitor. */
+class WaveService:Service(){
+    companion object {
+        internal var instance:WaveService?=null
+            private set
+        internal var homeVisible=false
+        internal var problem=""
+        internal fun visibility(visible:Boolean){homeVisible=visible;instance?.refresh()}
+    }
+    private val prefs by lazy {getSharedPreferences("home",MODE_PRIVATE)}
+    private val wm by lazy {getSystemService(WindowManager::class.java)}
+    private val locked get()=getSystemService(KeyguardManager::class.java).isKeyguardLocked
+    private val root by lazy {RootCards(applicationInfo.sourceDir)}
+    private val density get()=resources.displayMetrics.density
+    private fun dp(n:Int)=(density*n).roundToInt()
+    private lateinit var grip:FrameLayout
+    private var layer:WaveLayer?=null
+    private var x=0f; private var y=0f; private var startX=0f;private var startY=0f
+    private var pressed=false;private var wave=false;private var previewing=false
+    private var holdY=0f
+    private val up get()=startY-y
+    private val height get()=resources.displayMetrics.heightPixels.toFloat()
+    private fun enabled(action:Shortcut)=prefs.getBoolean(action.name,true)
+    private val available get()=prefs.getBoolean("plus",false) && prefs.getBoolean("root",false) && Settings.canDrawOverlays(this)
+    private val screen=object:BroadcastReceiver(){
+        override fun onReceive(c:Context,i:Intent){if(i.action==Intent.ACTION_SCREEN_OFF) hide() else refresh()}
+    }
+    override fun onBind(i:Intent?)=null
+    override fun onCreate(){
+        super.onCreate()
+        grip=FrameLayout(this).apply {
+            contentDescription="webThings • swipe up for cards, hold for Wave"
+            addView(View(this@WaveService).apply {
+                background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.WHITE,0xffa3b5be.toInt())).apply {
+                    cornerRadius=dp(4).toFloat();setStroke(dp(1),0x99000000.toInt())
+                };elevation=dp(3).toFloat()
+            },FrameLayout.LayoutParams(dp(56),dp(6),Gravity.CENTER))
+            setOnTouchListener {_,event-> gesture(event);true}
+        }
+        registerReceiver(screen,IntentFilter(Intent.ACTION_SCREEN_OFF).apply {addAction(Intent.ACTION_USER_PRESENT);addAction(Intent.ACTION_SCREEN_ON)})
+    }
+    override fun onStartCommand(i:Intent?,flags:Int,id:Int):Int {
+        if(i?.action=="stop" || !available){disable("");return START_NOT_STICKY}
+        val manager=getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("wave","Root+ handle",NotificationManager.IMPORTANCE_LOW))
+        val stop=PendingIntent.getService(this,0,Intent(this,WaveService::class.java).setAction("stop"),PendingIntent.FLAG_IMMUTABLE)
+        val notice=Notification.Builder(this,"wave").setSmallIcon(R.drawable.launcher).setContentTitle("webThings · Root+")
+            .setContentText("The gesture handle is active above navigation.").setOngoing(true)
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_delete,"Switch to Root",stop).build()).build()
+        try {startForeground(140,notice);instance=this;problem="";refresh()} catch(_:RuntimeException){disable("Android blocked the gesture service.")}
+        return START_NOT_STICKY
+    }
+    private fun params(w:Int,h:Int,touch:Boolean)=WindowManager.LayoutParams(w,h,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_SECURE or
+            (if(touch) WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),PixelFormat.TRANSLUCENT).apply {
+        gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        if(Build.VERSION.SDK_INT>=30)setFitInsetsTypes(WindowInsets.Type.systemBars())
+        if(touch)y=dp(3)
+    }
+    private fun refresh(){
+        if(!available){disable("Display over other apps is off.");return}
+        if(homeVisible || locked){hide();return}
+        if(grip.parent==null)try {wm.addView(grip,params(dp(86),dp(24),true))}catch(_:RuntimeException){disable("Android could not attach the handle.")}
+    }
+    private fun hide(){cancel();if(grip.parent!=null)runCatching {wm.removeViewImmediate(grip)}}
+    private fun disable(reason:String){problem=reason;prefs.edit().putBoolean("plus",false).apply();hide();stopSelf()}
+    override fun onDestroy(){if(instance===this)instance=null;unregisterReceiver(screen);hide();root.shutdown();super.onDestroy()}
+    private fun cancel(){
+        pressed=false;wave=false;previewing=false;grip.removeCallbacks(hold);root.cancel()
+        layer?.let {v-> v.animate().cancel();if(v.parent!=null)runCatching{wm.removeViewImmediate(v)}};layer=null
+    }
+    private val hold=Runnable {
+        if(pressed && !locked && enabled(Shortcut.WAVE) && up>dp(19) && up<pullRange(height,density) && abs(y-holdY)<dp(14)) {
+            wave=true;root.cancel();grip.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            layer?.wave(x,up)
+        }
+    }
+    private fun gesture(e:MotionEvent){
+        if(!available || locked || homeVisible || e.pointerCount>1 || e.actionMasked==MotionEvent.ACTION_CANCEL){cancel();return}
+        x=e.rawX;y=e.rawY
+        if(e.actionMasked==MotionEvent.ACTION_DOWN){cancel();pressed=true;startX=x;startY=y;holdY=y;return}
+        if(!pressed)return
+        val dx=x-startX
+        val action=pullAction(dx,up,height,density,::enabled)
+        if(e.actionMasked==MotionEvent.ACTION_MOVE){
+            if(wave){layer?.wave(x,up);return}
+            if(layer==null && (up>dp(10) || abs(dx)>dp(22))){
+                try {layer=WaveLayer(this);wm.addView(layer,params(-1,-1,false))}catch(_:RuntimeException){disable("Gesture overlay unavailable.");return}
+            }
+            if(abs(y-holdY)>dp(9) || (up>dp(19) && startY-holdY<=dp(19))){
+                grip.removeCallbacks(hold);holdY=y
+                if(up>dp(19))grip.postDelayed(hold,330)
+            }
+            if(!previewing && up>dp(16) && abs(dx)<up && (enabled(Shortcut.HOME)||enabled(Shortcut.DRAWER))){
+                previewing=true
+                root.execute("gesture",fail={if(pressed && !wave)layer?.fallback()}) {cards->
+                    if(pressed && !wave && !locked)layer?.snapshot(cards.firstOrNull())
+                }
+            }
+            layer?.pull(up,dx,action,pullRange(height,density))
+        } else if(e.actionMasked==MotionEvent.ACTION_UP){
+            pressed=false;grip.removeCallbacks(hold)
+            if(wave){
+                val index=waveIndex(x,resources.displayMetrics.widthPixels,up,density)
+                val intent=index?.let {layer?.targets?.getOrNull(it)}
+                cancel()
+                if(index==4)home(true) else if(intent!=null)launch(intent)
+            } else when(action){
+                Shortcut.SWITCH->{cancel();root.execute(if(dx<0)"switchLeft" else "switchRight",fail={notice("No other task available")}){}}
+                Shortcut.HOME,Shortcut.DRAWER->{
+                    root.cancel();val current=layer
+                    current?.settle(true);home(action==Shortcut.DRAWER)
+                    grip.postDelayed({if(layer===current)cancel()},650)
+                }
+                else->{val current=layer;current?.settle(false);grip.postDelayed({if(layer===current)cancel()},170)}
+            }
+        }
+    }
+    private fun home(drawer:Boolean){
+        HomeHandoff.drawer=drawer
+        launch(Intent(this,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+    }
+    private fun launch(i:Intent){try{startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}catch(_:RuntimeException){HomeHandoff.drawer=false;notice("Could not open app")}}
+    private fun notice(message:String)=Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
+}
+internal object HomeHandoff {var drawer=false}

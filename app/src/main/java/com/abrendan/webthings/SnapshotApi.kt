@@ -17,6 +17,14 @@ internal class SnapshotApi(private val type:Class<*>,private val service:Any) {
             read?.let { manager to it }
         }
     }
+    // Explicit Root+ gesture only. Ask Android for its policy-aware Recents
+    // frame (updateCache=true). Never request a raw or protected surface.
+    fun gesture(id:Int):Any? {
+        val manager=split
+        return if(manager!=null) manager.second.declaringClass
+            .getMethod("takeTaskSnapshot",int,bool,bool,bool).invoke(manager.first,id,true,false,false)
+        else type.getMethod("takeTaskSnapshot",int,bool).invoke(service,id,true)
+    }
     fun read(id:Int,low:Boolean):Any? {
         val query=direct
         if(query!=null){

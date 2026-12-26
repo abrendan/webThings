@@ -59,3 +59,28 @@ jobs:
           gh release create "android-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" webThings-release.apk webThings-debug.apk webThings-play.aab \
             --target "$GITHUB_SHA" --prerelease --title "webThings $version" \
             --notes 'Install the release APK for regular use. The debug APK uses a separate certificate. Upload the signed AAB to Play Console. Switching signatures requires uninstalling and clears preferences.'
+  square-android14:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build test APK and enable emulator acceleration
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
+          bash gradlew --no-daemon :app:assembleDebug
+          sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          disable-animations: true
+          script: bash ci/square.sh
