@@ -78,7 +78,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
     private fun page(title:String,dark:Boolean):LinearLayout {
         begin(if(dark) 0xa4081016 else 0xffddddda);pageTitle=title
         val body=column()
-        val tablet=host.resources.configuration.run {tabletWindow(screenWidthDp,screenHeightDp)}
+        val tablet=host.resources.getBoolean(R.bool.tablet_layout)
         if(tablet){
             layer.setBackgroundColor(0x78040e24)
             body.background=surface(if(dark)0xff253447 else 0xfff6f6f4,if(dark)0xff081528 else 0xffddddda,14)

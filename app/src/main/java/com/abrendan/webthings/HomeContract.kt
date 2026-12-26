@@ -27,7 +27,7 @@ internal object HomeContract {
 internal fun cardDestination(stage:View,stacked:Boolean):RectF {
     val pos=IntArray(2);stage.getLocationOnScreen(pos)
     val w=stage.width;val h=stage.height
-    val layout=Layout(w,h,stage.resources.displayMetrics.density,stage.resources.configuration.run {tabletWindow(screenWidthDp,screenHeightDp)})
+    val layout=Layout(w,h,stage.resources.displayMetrics.density,stage.resources.getBoolean(R.bool.tablet_layout))
     val cw=if(stacked) minOf(w*.56f,h*.83f) else layout.cardWidth.toFloat()
     val ch=if(stacked) minOf(h*.7f,cw*1.5f) else layout.cardHeight.toFloat()
     val pose=cardPose(0f,w,h,1,stacked)

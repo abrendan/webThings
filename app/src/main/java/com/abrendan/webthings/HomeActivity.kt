@@ -19,7 +19,8 @@ private data class Entry(val id: String, val label: String, val info: android.co
 
 class HomeActivity : Activity() {
     internal val prefs by lazy { getSharedPreferences("home", MODE_PRIVATE) }
-    private val tablet by lazy { resources.configuration.run { tabletWindow(screenWidthDp,screenHeightDp) } }
+    // Resource qualifiers tell Android to re-inflate even on portrait-to-portrait folds.
+    private val tablet by lazy { resources.getBoolean(R.bool.tablet_layout) }
     private val grid by lazy {HomeGrid(prefs)}
     private val gridHome get()=!rootEnabled && !checking && !prefs.getBoolean("root",false) && grid.enabled
     private val loader = Executors.newSingleThreadExecutor()
@@ -560,6 +561,10 @@ class HomeActivity : Activity() {
                 }else reconcile()
             }
         }
+    }
+    override fun onConfigurationChanged(newConfig:android.content.res.Configuration){
+        super.onConfigurationChanged(newConfig)
+        if(tablet!=resources.getBoolean(R.bool.tablet_layout) && !isFinishing && !isDestroyed)recreate()
     }
     override fun onDestroy() { root.shutdown(); loader.shutdownNow(); super.onDestroy() }
     private fun refresh() {

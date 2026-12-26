@@ -66,7 +66,7 @@ internal class WaveLayer(c:Context):FrameLayout(c){
         val value=progress*follow
         if(!image)return
         val w=width.coerceAtLeast(1);val h=height.coerceAtLeast(1)
-        val tablet=resources.configuration.run {tabletWindow(screenWidthDp,screenHeightDp)}
+        val tablet=resources.getBoolean(R.bool.tablet_layout)
         val area=(h-dp(if(tablet)120 else 32+dockIconDp(resources.configuration.screenWidthDp,resources.configuration.screenHeightDp)+10)).coerceAtLeast(1)
         val layout=Layout(w,area,density,tablet)
         val stacked=prefs.getBoolean("stacked",false)
