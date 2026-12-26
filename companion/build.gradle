@@ -1,0 +1,31 @@
+plugins { id 'com.android.application' version '8.9.2' }
+android {
+    namespace 'com.abrendan.webthings.companion'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.abrendan.webthings.companion'
+        versionCode 1
+        versionName '1.0.0'
+        minSdk 34
+        targetSdk 36
+    }
+    buildFeatures { buildConfig true }
+    flavorDimensions 'androidVersion'
+    productFlavors {
+        a14 {
+            dimension 'androidVersion'
+            applicationIdSuffix '.a14'
+            resValue 'string', 'app_name', 'webThings Root+ · Android 14'
+            buildConfigField 'int','QUICKSTEP_API','34'
+        }
+        a17 {
+            dimension 'androidVersion'
+            applicationIdSuffix '.a17'
+            resValue 'string', 'app_name', 'webThings Root+ · Android 17'
+            buildConfigField 'int','QUICKSTEP_API','37'
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    packaging { resources { merges += 'META-INF/xposed/*' } }
+}
+dependencies { compileOnly 'io.github.libxposed:api:101.0.1' }

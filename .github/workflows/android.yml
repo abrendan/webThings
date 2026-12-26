@@ -24,8 +24,18 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v5
       - name: Build and test without release credentials
-        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:bundleRelease
-      - name: Sign and verify both APKs and Play bundle
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:bundleRelease :companion:assembleRelease
+      - name: Check companion scope and registration
+        run: |
+          for api in a14 a17; do
+            apk="companion/build/outputs/apk/$api/release/companion-$api-release-unsigned.apk"
+            test "$(unzip -p "$apk" META-INF/xposed/scope.list)" = com.android.launcher3
+            test "$(unzip -p "$apk" META-INF/xposed/java_init.list)" = com.abrendan.webthings.companion.CardTransition
+            unzip -p "$apk" META-INF/xposed/module.prop | grep -qx staticScope=true
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.abrendan.webthings.companion.$api'"
+          done
+          if unzip -Z1 app/build/outputs/apk/release/app-release-unsigned.apk | grep 'META-INF/xposed/'; then exit 1; fi
+      - name: Sign and verify launcher, optional companions and Play bundle
         env:
           RELEASE_STORE: ${{ secrets.WEBTHINGS_RELEASE_P12 }}
           DEBUG_STORE: ${{ secrets.WEBTHINGS_DEBUG_P12 }}
@@ -49,6 +59,12 @@ jobs:
             grep -F "certificate SHA-256 digest: $(sha256sum "$keys/$variant.der" | cut -d' ' -f1)" "$keys/$variant.info"
           done
           ! cmp -s "$keys/debug.der" "$keys/release.der" || exit 1
+          for api in a14 a17; do
+            "$tools/apksigner" sign --ks "$keys/release.p12" --ks-type PKCS12 --ks-pass env:STORE_PASSWORD --ks-key-alias webthings \
+              --out "webThings-rootplus-$api.apk" "companion/build/outputs/apk/$api/release/companion-$api-release-unsigned.apk"
+            "$tools/apksigner" verify --print-certs "webThings-rootplus-$api.apk" > "$keys/$api.info"
+            grep -F "certificate SHA-256 digest: $(sha256sum "$keys/release.der" | cut -d' ' -f1)" "$keys/$api.info"
+          done
           jarsigner -keystore "$keys/release.p12" -storepass:env STORE_PASSWORD -signedjar webThings-play.aab app/build/outputs/bundle/release/app-release.aab webthings
           jarsigner -verify -strict -keystore "$keys/release.p12" -storepass:env STORE_PASSWORD webThings-play.aab webthings
       - name: Attach verified builds to private prerelease
@@ -56,9 +72,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(awk -F"'" '/versionName/{print $2}' app/build.gradle)
-          gh release create "android-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" webThings-release.apk webThings-debug.apk webThings-play.aab \
+          gh release create "android-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" webThings-release.apk webThings-debug.apk webThings-play.aab webThings-rootplus-a14.apk webThings-rootplus-a17.apk \
             --target "$GITHUB_SHA" --prerelease --title "webThings $version" \
-            --notes 'Install the release APK for regular use. The debug APK uses a separate certificate. Upload the signed AAB to Play Console. Switching signatures requires uninstalling and clears preferences.'
+            --notes 'Install webThings-release.apk for regular use. Optional experimental LSPosed APKs: a14 targets the Zinwa Q25, a17 the P26. Not verified on physical devices. Select only the matching Android version and scope to com.android.launcher3. See Settings → Launcher mode → Root+ setup. The debug APK uses a separate certificate. Upload the signed AAB to Play Console. Switching signatures requires uninstalling and clears preferences.'
   square-android14:
     runs-on: ubuntu-latest
     permissions:

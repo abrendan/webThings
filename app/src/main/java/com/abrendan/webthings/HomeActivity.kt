@@ -254,7 +254,10 @@ class HomeActivity : Activity() {
         refresh()
         if(!pendingTask && (checking || prefs.getBoolean("root",false))) readTasks()
     }
-    override fun onPause(){super.onPause();WaveService.visibility(false)}
+    override fun onPause(){
+        updateTarget();WaveService.instance?.companionLink?.connect()
+        super.onPause();WaveService.visibility(false)
+    }
     override fun onStop() {
         foreground=false;nativeLanding=false
         zoom.clear();dockDrag.cancel()
@@ -291,6 +294,7 @@ class HomeActivity : Activity() {
     private fun startPlus(){
         if(!rootEnabled || !Settings.canDrawOverlays(this) || !foreground || locked){stopPlus();return}
         prefs.edit().putBoolean("plus",true).apply()
+        updateTarget()
         try {startForegroundService(Intent(this,WaveService::class.java))}
         catch(_:RuntimeException){stopPlus();toast("Handle blocked. Root mode is still available.")}
     }
@@ -301,6 +305,43 @@ class HomeActivity : Activity() {
             Mode.ROOT->if(rootEnabled){stopPlus();panels.hide();toast("Root mode")}else requestMode(target)
             Mode.PLUS->plusGuide()
         }}
+    }
+    private fun companionGuide(){
+        val variant=CompanionLink.variant
+        val installed=CompanionLink.installed(this)
+        val service=WaveService.instance
+        val enabled=prefs.getBoolean("companion",false)
+        val status=when {
+            variant==null->"No matching module. The regular Root+ handle, Root and Normal work independently."
+            !installed->"Install webThings-rootplus-$variant.apk from the same release. This is an optional companion, not a replacement launcher."
+            service==null->"Installed. Start Root+ first."
+            else->"Installed · ${service.companionLink.state}"
+        }
+        val options=mutableListOf<Option>()
+        if(installed && service!=null){
+            options.add(Option(if(enabled)"Disconnect module" else "Connect module"){
+                prefs.edit().putBoolean("companion",!enabled).apply()
+                updateTarget();service.companionLink.connect();companionGuide()
+            })
+            if(enabled){
+                options.add(Option("Check connection"){updateTarget();service.companionLink.connect();companionGuide()})
+                val native=prefs.getBoolean("nativeRecents",true)
+                options.add(Option(if(native)"Use Android Recents" else "Use webThings cards"){
+                    prefs.edit().putBoolean("nativeRecents",!native).apply();service.companionLink.connect();companionGuide()
+                })
+            }
+        }
+        if(variant!=null)options.add(Option("Open GitHub releases"){open(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/abrendan/webThings/releases")))})
+        options.add(Option("Default home app"){open(Intent(Settings.ACTION_HOME_SETTINGS))})
+        options.add(Option("Root+ setup"){plusGuide()})
+        panels.guide("Companion",listOf("Experimental · $status" to "Android 14 targets Zinwa Q25. Android 17 targets Zinwa P26. Physical device testing is pending. Other Launcher3 builds may not match.",
+            "1 · Prepare" to "Set webThings as Home. Use LSPosed with modern API 101 or later. Enable the matching companion for com.android.launcher3 only. Restart the phone.",
+            "2 · Connect" to "Start Root+, return here and connect. The module adjusts the real Home transition and can use webThings cards for Recents. Pause on a short upward system swipe for Wave. Cards at rest are still previews.",
+            "Recovery" to "Disconnect here or switch to Root or Normal. If navigation fails, disable the companion in LSPosed and reboot. Never enable it for SystemUI or Android Framework."),options)
+        if(service?.companionLink?.state=="Checking…")stage.postDelayed({if(panels.pageTitle=="Companion" && foreground && !isDestroyed)companionGuide()},3000)
+    }
+    private fun updateTarget(){
+        if(stage.width>0 && stage.height>0 && !search.isShown)CompanionLink.target=cardDestination(stage,stacked)
     }
     private fun plusGuide(){
         val overlay=Settings.canDrawOverlays(this)
@@ -327,9 +368,11 @@ class HomeActivity : Activity() {
             }
             else->Option("Stop handle · use Root"){stopPlus();chooseMode()}
         })
+        actions.add(Option("LSPosed companion"){companionGuide()})
         actions.add(Option("Customize gestures"){gesturePage(true)})
         actions.add(Option("All modes"){chooseMode()})
-        panels.guide("Root+",listOf("Setup · no module needed" to status,
+        panels.guide("Root+",listOf("Handle mode · no module needed" to status,
+            "Root+ compatibility" to "Targets Zinwa Q25 and P26. Emulator checks only; not physically verified. For system gestures see LSPosed companion below.",
             "Above the navigation bar" to "Hold the center handle without swiping to open Wave, then slide up to an app. Start above Android’s navigation area. Pull for cards, farther for apps or sideways to switch. Hide the hint or raise the handle in Gestures. Android still controls system Recents.",
             "Privacy & recovery" to "Pulling requests a still Android task preview, not live video. Some apps hide overlays. Stop from the notification or choose Normal in Modes. Revoke display permission in Android Settings if needed."),actions)
     }
@@ -555,6 +598,7 @@ class HomeActivity : Activity() {
         val multitasking=mutableListOf(Option("Launcher mode",if(checking) "Cancel" else mode.title){
             if(checking){panels.hide();normalMode("Cancelled")}else chooseMode()
         },Option("Gestures"){gesturePage()})
+        if(mode==Mode.PLUS)multitasking.add(Option("LSPosed companion",WaveService.instance?.companionLink?.state ?: "Off"){companionGuide()})
         if(rootEnabled){
             multitasking.add(Option("Card groups",if(grouped)"Enabled" else "Disabled"){
                 val focus=tasks.getOrNull(card)?.key

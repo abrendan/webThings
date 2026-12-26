@@ -19,6 +19,7 @@ class WaveService:Service(){
         internal var problem=""
         internal fun visibility(visible:Boolean){homeVisible=visible;instance?.refresh()}
     }
+    internal val companionLink by lazy {CompanionLink(this)}
     private val prefs by lazy {getSharedPreferences("home",MODE_PRIVATE)}
     private val wm by lazy {getSystemService(WindowManager::class.java)}
     private val locked get()=getSystemService(KeyguardManager::class.java).isKeyguardLocked
@@ -60,7 +61,7 @@ class WaveService:Service(){
         val notice=Notification.Builder(this,"wave").setSmallIcon(R.drawable.launcher).setContentTitle("webThings · Root+")
             .setContentText("The gesture handle is active above navigation.").setOngoing(true)
             .addAction(Notification.Action.Builder(android.R.drawable.ic_delete,"Switch to Root",stop).build()).build()
-        try {startForeground(140,notice);instance=this;problem="";refresh()} catch(_:RuntimeException){disable("Android blocked the gesture service.")}
+        try {startForeground(140,notice);instance=this;problem="";refresh();companionLink.connect()} catch(_:RuntimeException){disable("Android blocked the gesture service.")}
         return START_NOT_STICKY
     }
     private fun params(w:Int,h:Int,touch:Boolean)=WindowManager.LayoutParams(w,h,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -82,9 +83,9 @@ class WaveService:Service(){
     }
     private fun hide(){cancel();if(grip.parent!=null)runCatching {wm.removeViewImmediate(grip)}}
     private fun disable(reason:String){problem=reason;prefs.edit().putBoolean("plus",false).apply();hide();stopSelf()}
-    override fun onDestroy(){if(instance===this)instance=null;unregisterReceiver(screen);hide();root.shutdown();super.onDestroy()}
+    override fun onDestroy(){companionLink.stop();if(instance===this)instance=null;unregisterReceiver(screen);hide();root.shutdown();super.onDestroy()}
     private fun cancel(){
-        frame=null;pressed=false;wave=false;previewing=false;grip.removeCallbacks(hold);root.cancel()
+        grip.removeCallbacks(waveTimeout);frame=null;pressed=false;wave=false;previewing=false;grip.removeCallbacks(hold);root.cancel()
         layer?.let {v-> v.animate().cancel();if(v.parent!=null)runCatching{wm.removeViewImmediate(v)}};layer=null
     }
     private fun showLayer():Boolean {
@@ -97,6 +98,23 @@ class WaveService:Service(){
         if(pressed && !locked && enabled(Shortcut.WAVE) && (still || up>dp(19)) && up<pullRange(height,density) && abs(y-holdY)<dp(14) && showLayer()) {
             wave=true;root.cancel();grip.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             layer?.wave(x,up)
+        }
+    }
+    private val waveTimeout=Runnable {if(!pressed)cancel()}
+    internal fun nativeWave(release:Boolean,index:Int){
+        if(pressed || !available || homeVisible || locked || !enabled(Shortcut.WAVE))return
+        grip.removeCallbacks(waveTimeout)
+        if(!release){
+            if(!showLayer())return
+            val w=resources.displayMetrics.widthPixels
+            layer?.wave((index+.5f)*w/5,if(index<0)0f else dp(54).toFloat())
+            grip.postDelayed(waveTimeout,4000)
+        }else{
+            val choice=layer?.targets?.getOrNull(index);val shown=layer!=null
+            cancel()
+            if(shown && index>=0)grip.postDelayed({
+                if(!locked && available && companionLink.active){if(index==4)home(true) else if(choice!=null)launch(choice)}
+            },180)
         }
     }
     private fun gesture(e:MotionEvent){

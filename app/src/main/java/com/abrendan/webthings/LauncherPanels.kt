@@ -18,6 +18,8 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
     val visible get()=layer.visibility==View.VISIBLE
     var overview=false
         private set
+    var pageTitle=""
+        private set
     private var status:TextView?=null
     fun updateStatus(value:String){ status?.text=value }
     init { screen.addView(layer,fill,fill) }
@@ -36,7 +38,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
         foreground=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x453d9bd7),null,android.graphics.drawable.ColorDrawable(Color.WHITE))
     }
     fun hide(){
-        layer.animate().cancel(); layer.visibility=View.GONE; layer.removeAllViews(); status=null; overview=false
+        layer.animate().cancel(); layer.visibility=View.GONE; layer.removeAllViews(); status=null; overview=false;pageTitle=""
     }
     private fun begin(shade:Long){
         hide(); layer.visibility=View.VISIBLE; layer.setBackgroundColor(shade.toInt()); layer.setOnClickListener { hide() }
@@ -73,7 +75,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
         scroll.animate().translationY(0f).alpha(1f).setDuration(190).start()
     }
     private fun page(title:String,dark:Boolean):LinearLayout {
-        begin(if(dark) 0xa4081016 else 0xffddddda)
+        begin(if(dark) 0xa4081016 else 0xffddddda);pageTitle=title
         val body=column(); layer.addView(body,fill,fill)
         val header=FrameLayout(host).apply { background=surface(0xff646e71,0xff222b30,0) }
         header.addView(text(title,17,true).apply { gravity=Gravity.CENTER },fill,fill)
@@ -154,7 +156,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
                 content.addView(status,fill,wrap)
             }
         }
-        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold and drag an app to pin it or swap dock slots. Hold and release a dock shortcut to delete it.\n\nwebThings 1.4.1 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
+        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold and drag an app to pin it or swap dock slots. Hold and release a dock shortcut to delete it.\n\nwebThings 1.4.2 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
     }
     private fun button(caption:String,green:Boolean=false,click:()->Unit)=text(caption,15,true).apply {
         gravity=Gravity.CENTER; minimumHeight=dp(45)

@@ -1,0 +1,59 @@
+package com.abrendan.webthings
+
+import android.app.BroadcastOptions
+import android.content.*
+import android.content.pm.ApplicationInfo
+import android.graphics.RectF
+import android.os.*
+
+/** The base APK never loads LSPosed. The framework side can only send a
+ * version acknowledgement or a bounded dock selection to an active session. */
+internal class CompanionLink(private val service:WaveService){
+    companion object {
+        const val HOST="com.android.launcher3"
+        val variant get()=when(Build.VERSION.SDK_INT){34->"a14";37->"a17";else->null}
+        val installedName get()="com.abrendan.webthings.companion.$variant"
+        fun installed(context:Context)=variant!=null && runCatching {
+            context.packageManager.getApplicationInfo(installedName,0).enabled
+        }.getOrDefault(false)
+        var target=RectF()
+    }
+    private val prefs=service.getSharedPreferences("home",Context.MODE_PRIVATE)
+    private val main=Handler(Looper.getMainLooper())
+    private var uid=-1
+    private var attempt=0
+    var state="Off"
+        private set
+    var active=false
+        private set
+    private val timeout=Runnable {if(!active){state="No reply · handle mode";uid=-1}}
+    private val endpoint=Messenger(Handler(Looper.getMainLooper()){msg->
+        if(uid<0 || msg.sendingUid!=uid || !prefs.getBoolean("companion",false) || !prefs.getBoolean("plus",false))return@Handler true
+        when(msg.what){
+            1->if(msg.arg1==attempt){main.removeCallbacks(timeout);state="Connected";active=true}
+            2,3->if(active && msg.arg1 in -1..4)service.nativeWave(msg.what==3,msg.arg1)
+            4->{active=false;uid=-1;state="Set webThings as Home"}
+        };true
+    })
+    private fun broadcast(intent:Intent){
+        if(Build.VERSION.SDK_INT>=34)service.sendBroadcast(intent.setAction("com.abrendan.webthings.ROOT_PLUS_V1").setPackage(HOST),
+            "android.permission.MANAGE_ACTIVITY_TASKS",BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle())
+    }
+    fun connect(){
+        if(!prefs.getBoolean("companion",false)){stop();return}
+        if(!installed(service) || target.isEmpty){stop();state="Not available";return}
+        try {
+            val info=service.packageManager.getApplicationInfo(HOST,0)
+            if(!info.enabled || info.flags and ApplicationInfo.FLAG_SYSTEM==0){stop();state="Unsupported launcher";return}
+            uid=info.uid;attempt++;active=false;state="Checking…"
+            main.removeCallbacks(timeout);main.postDelayed(timeout,2800)
+            broadcast(Intent().putExtra("peer",endpoint).putExtra("card",target).putExtra("attempt",attempt)
+                .putExtra("wave",prefs.getBoolean("WAVE",true)).putExtra("recents",prefs.getBoolean("nativeRecents",true)))
+        }catch(_:Exception){stop();state="Launcher unavailable"}
+    }
+    fun stop(){
+        main.removeCallbacks(timeout)
+        if(uid>=0)runCatching {broadcast(Intent().putExtra("stop",true))}
+        uid=-1;active=false;state="Off"
+    }
+}

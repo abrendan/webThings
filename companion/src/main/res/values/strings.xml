@@ -1,0 +1,3 @@
+<resources>
+    <string name="description">Experimental Quickstep animation companion for webThings Root+. Only enable for the stock Launcher3 package. Targets Zinwa Q25 and P26; physical device validation pending.</string>
+</resources>

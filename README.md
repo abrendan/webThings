@@ -21,7 +21,7 @@ Open webThings, tap **webThings → Settings → Default home app**, and select 
 
 Design references: the supplied Palm Pre photos and [Ars Technica’s webOS review](https://arstechnica.com/gadgets/2009/06/ars-palm-pre-review). Original wallpaper and launcher artwork. Not affiliated with Palm.
 
-## Modes · 1.4.1
+## Modes · 1.4.2
 
 Open **webThings → Settings → Launcher mode**. Normal uses local shortcuts. Root requires an already-rooted Android 12+ device. Approve the prompt in your superuser manager. Only grant access to builds you trust. Return to Normal to stop using root, and revoke permission separately in the manager if desired.
 
@@ -34,6 +34,16 @@ Pull the center card down to open it. Hold a Root card to reorder or group tasks
 The launcher requests up to 24 standard Android Recents tasks from the current profile on return to Home. This includes resumable tasks even if Android reclaimed their process. Tap a card to resume its exact task, or flick it upward to remove it like Android Recents. Save work before dismissing; this is not a force-stop. Swiping up from the dock opens the drawer in either mode.
 
 Previews are Android’s cached snapshots, not a live screen recording. They stay in memory, and webThings blocks screenshots of its window during Root mode. Missing or protected previews use icons. Some OEMs restrict task management independently of superuser approval. If task listing fails, the launcher returns to normal mode. The Android build tests check gesture routing and task filtering, not actual root privileges or visual behavior on a device.
+
+## Optional Root+ companions · experimental
+
+Normal and Root do not require any module. The regular APK works on stock firmware. **Android 14 targets the Zinwa Q25; Android 17 targets the Zinwa P26. Neither companion has been verified on physical hardware.** Their OEM launcher builds may differ, including obfuscated or renamed classes. The emulator tests cover the launcher and the overlay, not an active LSPosed installation.
+
+1. Make webThings the default Home app and start Root+. Check that regular navigation works first.
+2. With an existing [LSPosed](https://github.com/LSPosed/LSPosed) installation supporting modern API 101, install only `webThings-rootplus-a14.apk` on Android 14 or `webThings-rootplus-a17.apk` on Android 17. These are optional APKs, not flashable ZIPs.
+3. Enable the companion only for the preinstalled `com.android.launcher3` app. Restart the phone. In **Root+ setup → LSPosed companion**, tap **Connect module**. Installed does not mean connected. If the build is unsupported use the regular handle.
+4. On matching Quickstep builds this changes the animated task's destination and fade, selects the Home card deck instead of the stock Overview gesture target, and handles Wave on a paused short system swipe. The OS still owns live transitions; idle cards are still images, not interactive app surfaces. Quick switching stays with Android. No SystemUI or framework scope is needed.
+5. To return to stock gestures disconnect in settings, change modes or disable the companion in LSPosed and reboot. **Use Android Recents** keeps the animation change without replacing Overview. Keep access to your root manager's recovery options before testing.
 
 ## Card navigation
 
