@@ -57,13 +57,13 @@ jobs:
           ! cmp -s "$keys/debug.der" "$keys/release.der" || exit 1
           jarsigner -keystore "$keys/release.p12" -storepass:env STORE_PASSWORD -signedjar webThings-play.aab app/build/outputs/bundle/playRelease/app-play-release.aab webthings
           jarsigner -verify -strict -keystore "$keys/release.p12" -storepass:env STORE_PASSWORD webThings-play.aab webthings
-      - name: Attach verified builds to private prerelease
+      - name: Save verified builds as a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(awk -F"'" '/versionName/{print $2}' app/build.gradle)
           gh release create "android-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" webThings-release-full.apk webThings-release-lite.apk webThings-play.aab webThings-debug.apk \
-            --target "$GITHUB_SHA" --prerelease --title "webThings $version" \
+            --target "$GITHUB_SHA" --draft --title "webThings $version" \
             --notes 'Full includes optional Root+ and the Android 14/17 integration. Disable and remove old standalone companions before enabling webThings for Launcher3 in LSPosed. Lite and Play include Normal and Root only. Debug has Full features and a separate signature. Settings shows the edition and provides ZIP export/import. Back up before switching signing identities.'
   square-android14:
     runs-on: ubuntu-latest
