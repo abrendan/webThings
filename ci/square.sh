@@ -31,7 +31,7 @@ tap() {
   done
   echo "Missing: $1";return 1
 }
-trap 'adb logcat -d -b crash; if test -e /tmp/screen.xml; then grep -oE "text=\"[^\"]+\"" /tmp/screen.xml |head -45;fi' EXIT
+trap 'adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true; adb logcat -d -b crash; if test -e /tmp/screen.xml; then grep -oE "text=\"[^\"]+\"" /tmp/screen.xml |head -45;fi' EXIT
 sleep 2
 screen
 read -r menuX menuY <<< "$(locate 'webThings ▾')"

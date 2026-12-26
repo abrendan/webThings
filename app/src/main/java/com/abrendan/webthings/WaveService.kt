@@ -219,7 +219,11 @@ class WaveService:Service(){
             view?.postDelayed({if(view===landing)cancel()},650)
         }
         HomeHandoff.begin(drawer,if(wave || drawer)null else frame)
-        launch(Intent(this,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        // Use the same Home task as the system. A component-only launch can
+        // create a second, standard task with a separate activity transition.
+        val home=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        if(home.resolveActivity(packageManager)?.packageName!=packageName)home.setClass(this,HomeActivity::class.java)
+        launch(home.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }
     private fun launch(i:Intent){try{startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}catch(_:RuntimeException){HomeHandoff.clear();notice("Could not open app")}}
     private fun notice(message:String)=Toast.makeText(this,message,Toast.LENGTH_SHORT).show()

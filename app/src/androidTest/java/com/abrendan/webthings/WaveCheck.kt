@@ -29,7 +29,7 @@ class WaveCheck:Instrumentation(){
         val original=prefs.all
         val service=Intent(targetContext,WaveService::class.java)
         val result=runCatching {
-            val home=startActivitySync(Intent(targetContext,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val home=startActivitySync(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             waitFor("home"){home.hasWindowFocus()}
             com.abrendan.webthings.companion.checkLink(home.application)
             fun click(label:String){
@@ -72,11 +72,14 @@ class WaveCheck:Instrumentation(){
                 check(requested)
                 waitFor("live Settings task"){uiAutomation.rootInActiveWindow?.packageName=="com.android.settings"}
                 check(uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME))
-                waitFor("return from Settings"){home.hasWindowFocus()}
+                waitFor("return from Settings"){
+                    uiAutomation.rootInActiveWindow?.packageName==targetContext.packageName &&
+                        find {it is TextView && it.hasWindowFocus() && it.text.toString()=="webThings ▾"}!=null
+                }
             }
             // Only the throwaway emulator test profile is used. No root grants or device changes.
             prefs.edit().putBoolean("HINT",true).putBoolean("RAISE",false).putBoolean("root",true).putBoolean("plus",true).putBoolean("WAVE",true).putBoolean("HOME",false).commit()
-            runOnMainSync {home.startForegroundService(service)}
+            runOnMainSync {targetContext.startForegroundService(service)}
             waitFor("foreground service"){WaveService.instance!=null}
             check(find {it.contentDescription?.startsWith("webThings •")==true}==null)
             runOnMainSync {WaveService.visibility(false)}
