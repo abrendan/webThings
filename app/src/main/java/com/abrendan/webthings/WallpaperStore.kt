@@ -12,9 +12,10 @@ import java.io.File
 internal class WallpaperStore(private val context:Context) {
     private val photo=AtomicFile(File(context.filesDir,"wallpaper.jpg"))
     private val prefs=context.getSharedPreferences("home",Context.MODE_PRIVATE)
-    val current get()=prefs.getString("background",null) ?: if(prefs.getBoolean("flowers",false)) "Flowers" else "Pebbles"
+    val current get()=prefs.getString("background",null) ?: if(prefs.getBoolean("flowers",false)) "Flowers" else if(context.resources.configuration.run {tabletWindow(screenWidthDp,screenHeightDp)}) "Prism" else "Pebbles"
     fun custom():Bitmap?=runCatching {photo.openRead().use {BitmapFactory.decodeStream(it)}}.getOrNull()
     fun picture(name:String):Bitmap {
+        if(name=="Prism")return prism()
         if(name=="Photo") custom()?.let {return it}
         return BitmapFactory.decodeResource(context.resources,if(name=="Flowers") R.drawable.bloom else R.drawable.stones)
     }

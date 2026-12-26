@@ -22,4 +22,15 @@ class LayoutTest {
             }
         }
     }
+    @Test fun foldAndResize(){
+        assertFalse(tabletWindow(390,840));assertFalse(tabletWindow(840,390))
+        assertFalse(tabletWindow(540,540));assertTrue(tabletWindow(600,600))
+        for((w,h) in listOf(768 to 810,1024 to 768,768 to 1024)){
+            val layout=Layout(w,h-160,1f,tabletWindow(w,h))
+            assertTrue(layout.columns>=5 && layout.cardWidth<=w*.56f)
+            assertTrue(layout.cardHeight<=h-160)
+        }
+        assertEquals(4,Layout(720,400,2f,false,4).columns)
+        assertEquals(5,Layout(720,400,2f,false,8).columns)
+    }
 }

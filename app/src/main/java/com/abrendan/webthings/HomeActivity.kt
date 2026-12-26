@@ -19,6 +19,9 @@ private data class Entry(val id: String, val label: String, val info: android.co
 
 class HomeActivity : Activity() {
     internal val prefs by lazy { getSharedPreferences("home", MODE_PRIVATE) }
+    private val tablet by lazy { resources.configuration.run { tabletWindow(screenWidthDp,screenHeightDp) } }
+    private val grid by lazy {HomeGrid(prefs)}
+    private val gridHome get()=!rootEnabled && !checking && !prefs.getBoolean("root",false) && grid.enabled
     private val loader = Executors.newSingleThreadExecutor()
     private val recents by lazy { prefs.getString("recent", "").orEmpty().split('|').filter(String::isNotEmpty).toMutableList() }
     private val density get() = resources.displayMetrics.density
@@ -68,13 +71,16 @@ class HomeActivity : Activity() {
         editingIcon=state?.getString("editingIcon")
         initializeEdition()
         stacked=prefs.getBoolean("stacked",false)
+        // Keep the real status bar: immersive mode consumes the first pull.
+        if(android.os.Build.VERSION.SDK_INT>=30)window.setDecorFitsSystemWindows(false)
+        window.statusBarColor=Color.BLACK
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val shell = row().apply { orientation = LinearLayout.VERTICAL }
         root.addView(shell,match,match)
         root.setOnApplyWindowInsetsListener { _, i ->
             val cut=if(android.os.Build.VERSION.SDK_INT>=28) i.displayCutout else null
             val bottom=if(android.os.Build.VERSION.SDK_INT>=30) i.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.ime()).bottom else i.systemWindowInsetBottom
-            shell.setPadding(max(i.systemWindowInsetLeft,cut?.safeInsetLeft?:0),cut?.safeInsetTop?:0,
+            shell.setPadding(max(i.systemWindowInsetLeft,cut?.safeInsetLeft?:0),if(android.os.Build.VERSION.SDK_INT>=30)i.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top else 0,
                 max(i.systemWindowInsetRight,cut?.safeInsetRight?:0),bottom); i
         }
         val bar = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -98,10 +104,19 @@ class HomeActivity : Activity() {
         bar.addView(menu,FrameLayout.LayoutParams(wrap,match,Gravity.LEFT or Gravity.CENTER_VERTICAL).apply {
             setMargins(dp(7),dp(3),0,dp(4))
         })
-        val clock = TextClock(this).apply { gravity = Gravity.CENTER; textSize=15f; typeface=Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); format12Hour="h:mm"; format24Hour="HH:mm" }
-        bar.addView(clock, FrameLayout.LayoutParams(wrap,match,Gravity.CENTER))
-        bar.addView(StatusStrip(this).apply { tap { options() } },FrameLayout.LayoutParams(dp(56),match,Gravity.RIGHT).apply {rightMargin=dp(6)})
-        shell.addView(bar,match,dp(32))
+        if(tablet){
+            bar.addView(label("Just type…",15f).apply {
+                typeface=Typeface.create(Typeface.DEFAULT,Typeface.ITALIC);gravity=Gravity.CENTER_VERTICAL
+                setPadding(dp(16),0,dp(10),0);background=glass(0xff223b54,0xff112234,16)
+                setCompoundDrawablesWithIntrinsicBounds(0,0,android.R.drawable.ic_menu_search,0)
+                tap {toggleSearch()}
+            },FrameLayout.LayoutParams(min(dp(510),dp(resources.configuration.screenWidthDp-230)),dp(35),Gravity.CENTER))
+        }else{
+            bar.addView(ImageView(this).apply {
+                contentDescription="Search apps";setImageResource(android.R.drawable.ic_menu_search);tap {toggleSearch()}
+            },FrameLayout.LayoutParams(dp(44),match,Gravity.RIGHT))
+        }
+        shell.addView(bar,match,dp(if(tablet)48 else 32))
         val screen=FrameLayout(this).apply {
             background=GradientDrawable().apply { setColor(Color.BLACK); cornerRadius=dp(21).toFloat() }
             clipToOutline=true
@@ -143,6 +158,11 @@ class HomeActivity : Activity() {
         dock = row().apply {
             background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0x80384047.toInt(),0x654f595e.toInt(),0x75424b50.toInt()))
         }
+        if(tablet){
+            val inset=dp(((resources.configuration.screenWidthDp-590)/2).coerceAtLeast(8))
+            dock.setPadding(inset,0,inset,0)
+            dock.background=glass(0x65112b50,0xa2081631,0)
+        }
         body.addView(dock,match,dp(dockSize()+10))
         val handle=label("▼",11f).apply {
             background=glass(0xffaab6c3,0xff384659,6); contentDescription="Close launcher"; tap { show(false) }
@@ -152,12 +172,6 @@ class HomeActivity : Activity() {
         dockDrag=DockDrag(screen,dock)
         zoom=CardZoom(this);root.addView(zoom,match,match)
         setContentView(root)
-        if(android.os.Build.VERSION.SDK_INT>=30) {
-            window.insetsController?.apply {
-                hide(WindowInsets.Type.statusBars())
-                systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
-        } else window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (android.os.Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(0) { back() }
         drawDock()
         acceptHomeGesture(intent)
@@ -165,6 +179,10 @@ class HomeActivity : Activity() {
     private val backgrounds by lazy { WallpaperStore(this) }
     private var savingWallpaper=false
     private fun wallpaper(){
+        if(backgrounds.current=="Prism"){
+            loader.execute {val art=prism();runOnUiThread {if(!isDestroyed && backgrounds.current=="Prism")wall.setImageBitmap(art)}}
+            return
+        }
         wall.setImageResource(if(backgrounds.current=="Flowers") R.drawable.bloom else R.drawable.stones)
         if(backgrounds.current=="Photo") loader.execute {
             val saved=backgrounds.custom()
@@ -173,7 +191,7 @@ class HomeActivity : Activity() {
     }
     private fun wallpaperChoices(){
         loader.execute {
-            val choices=mutableListOf("Pebbles" to backgrounds.picture("Pebbles"),"Flowers" to backgrounds.picture("Flowers"))
+            val choices=mutableListOf("Pebbles" to backgrounds.picture("Pebbles"),"Flowers" to backgrounds.picture("Flowers"),"Prism" to prism())
             backgrounds.custom()?.let {choices.add("Photo" to it)}
             runOnUiThread {
                 if(!isDestroyed && panels.visible) panels.wallpapers(choices,backgrounds.current,{
@@ -352,7 +370,7 @@ class HomeActivity : Activity() {
             if(!foreground || locked){if(enabling && !locked)checking=true;return@execute}
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             if(!rootEnabled){
-                rootEnabled=true; prefs.edit().putBoolean("root",true).apply()
+                deck.removeAllViews();rootEnabled=true; prefs.edit().putBoolean("root",true).apply()
                 if(enabling) toast(if(result.isEmpty()) "Root mode on · No recent tasks" else "Root mode on")
             }
             if(enabling && requested==Mode.PLUS){requested=Mode.NORMAL;plusGuide()}
@@ -567,6 +585,7 @@ class HomeActivity : Activity() {
         }
     }
     private fun previewSummary():String {
+        if(gridHome)return "Normal mode · Swipe sideways for more home apps. Hold an icon to customize it."
         if(!rootEnabled) return "Normal mode shows launch shortcuts. Root mode shows available Android task snapshots."
         if(tasks.isEmpty()) return "No recent tasks."
         val states=tasks.groupingBy {it.status}.eachCount()
@@ -574,7 +593,7 @@ class HomeActivity : Activity() {
     }
     private fun options() {
         panels.menu(listOf(
-            Option(if(drawer) "Card view" else "Launcher") { show(!drawer) },
+            Option(if(drawer) "Home" else "Launcher") { show(!drawer) },
             Option("Find apps") { toggleSearch() },
             Option("Settings") { settingsPage() }
         ))
@@ -610,7 +629,21 @@ class HomeActivity : Activity() {
     }
     private fun settingsPage(){
         if(search.isShown) show(true)
-        val appearance=listOf(
+        val appearance=mutableListOf<Option>()
+        if(mode==Mode.NORMAL && !checking && !prefs.getBoolean("root",false)){
+            appearance.add(Option("Home screen",if(gridHome)"App grid" else "Cards"){
+                grid.toggle();card=0;shift=0f;render();settingsPage()
+            })
+            if(gridHome){
+                appearance.add(Option("Choose home apps"){chooseHomeApps()})
+                appearance.add(Option("Grid columns",if(grid.columns==0)"Automatic" else grid.columns.toString()){
+                    panels.menu((listOf(0)+(2..8)).map {n->Option(if(n==0)"Automatic" else "$n columns"){
+                        grid.columns(n);render();settingsPage()
+                    }})
+                })
+            }
+        }
+        appearance.addAll(listOf(
             Option("Card style",if(stacked) "Stacked" else "Classic") {
                 stacked=!stacked; prefs.edit().putBoolean("stacked",stacked).apply();render()
             },
@@ -620,7 +653,7 @@ class HomeActivity : Activity() {
                 panels.dockAction("Restore the four original dock shortcuts?", "Reset dock") {
                     saveSlots(DockSlots.defaults);toast("Dock restored")
                 }
-            })
+            }).filterNot {gridHome && it.title=="Card style"})
         val keyboard=Option("Type to search",if(prefs.getBoolean("typeSearch",true)) "Enabled" else "Disabled") {
             prefs.edit().putBoolean("typeSearch",!prefs.getBoolean("typeSearch",true)).apply()
         }
@@ -646,7 +679,7 @@ class HomeActivity : Activity() {
         )),previewSummary())
     }
     private fun overview(){
-        if(cardCount==0 || drawer || pendingTask) return
+        if(gridHome || cardCount==0 || drawer || pendingTask) return
         val items=(0 until cardCount).mapNotNull { i ->
             val task=if(rootEnabled)tasks.getOrNull(i) else null
             val entry=if(task!=null) apps.find {it.info.activityInfo.packageName==task.key.pkg} else apps.find {it.id==recents.getOrNull(i)}
@@ -770,7 +803,13 @@ class HomeActivity : Activity() {
         },{select("original")},{select(null)})
     }
     private fun pin(app:Entry){
-        panels.menu(listOf(Option("Change icon"){editIcon(app)})+List(4){ i->Option("Dock · ${i+1}"){place(app.id,null,i)} } +
+        val home=if(!gridHome)emptyList() else {
+            val ids=grid.ids(apps.map {it.id})
+            listOf(Option(if(app.id in ids)"Remove from Home" else "Add to Home"){
+                grid.save(if(app.id in ids)ids-app.id else ids+app.id);render()
+            })
+        }
+        panels.menu(home+listOf(Option("Change icon"){editIcon(app)})+List(4){ i->Option("Dock · ${i+1}"){place(app.id,null,i)} } +
             Option("App info"){open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:${app.info.activityInfo.packageName}")))})
     }
     private val glassworks = Glassworks()
@@ -822,17 +861,24 @@ class HomeActivity : Activity() {
         else setImageBitmap(glassworks.draw(motif,size.coerceIn(1,512),entry.id) { entry.info.loadIcon(packageManager) })
     }
 
-    private fun dockSize()=resources.configuration.run { dockIconDp(screenWidthDp,screenHeightDp) }
+    private fun dockSize()=if(tablet)62 else resources.configuration.run { dockIconDp(screenWidthDp,screenHeightDp) }
     private fun drawDock() {
         dockDrag.cancel()
         val values=slots()
         dock.removeAllViews()
-        for(i in 0..4) {
+        for(i in 0..(if(tablet)5 else 4)) {
             val frame = FrameLayout(this)
             val image = ImageView(this).apply { scaleType=ImageView.ScaleType.FIT_CENTER }
             val side=dp(dockSize()).coerceAtMost(dp(resources.configuration.screenWidthDp/5-4))
             frame.addView(image,FrameLayout.LayoutParams(side,side,Gravity.CENTER))
-            if(i==4) {
+            if(tablet && i==4){
+                val gallery=apps.firstOrNull {it.info.activityInfo.packageName.substringAfterLast('.') in listOf("gallery3d","gallery","photos")}
+                if(gallery!=null){
+                    image.bindIcon(gallery,side);frame.contentDescription=gallery.label;frame.tap {launch(gallery)}
+                }else{
+                    image.setImageResource(android.R.drawable.ic_menu_search);frame.contentDescription="Search apps";frame.tap {toggleSearch()}
+                }
+            }else if(i==if(tablet)5 else 4) {
                 image.setImageBitmap(dockArt(4,side))
                 frame.contentDescription="Toggle launcher"; frame.tap { show(!drawer) }
             } else {
@@ -882,7 +928,7 @@ class HomeActivity : Activity() {
             if(prepared && page==0 && pages.tag==0) { offset(0f,true); return }
             prepared=true
             pages.removeAllViews()
-            val sizing=Layout(stage.width,max(1,stage.height-dp(20)),density)
+            val sizing=Layout(stage.width,max(1,stage.height-dp(20)),density,tablet)
             val results=filtered()
             maxPage=max(0,(results.size-1)/sizing.capacity); page=page.coerceIn(0,maxPage)
             pages.tag=page
@@ -893,13 +939,7 @@ class HomeActivity : Activity() {
             for(index in max(0,page-1)..min(maxPage,page+1)) {
             val grid=GridLayout(this).apply { columnCount=sizing.columns; rowCount=sizing.rows }
             results.drop(index*sizing.capacity).take(sizing.capacity).forEach { app ->
-                val tile=row().apply {
-                    orientation=LinearLayout.VERTICAL
-                    addView(ImageView(this@HomeActivity).apply { bindIcon(app,sizing.iconSize) },sizing.iconSize,sizing.iconSize)
-                    addView(label(app.label,13f).apply { setPadding(dp(4),dp(5),dp(4),0); setShadowLayer(0f,0f,0f,Color.TRANSPARENT) },match,wrap)
-                    tap { launch(app) }
-                    setOnLongClickListener { holdShortcut(getChildAt(0) as ImageView,app.id,null){pin(app)};true }
-                }
+                val tile=appTile(app,sizing)
                 grid.addView(tile,GridLayout.LayoutParams().apply { width=sizing.cellWidth; height=sizing.cellHeight })
             }
             grid.tag=index
@@ -907,9 +947,46 @@ class HomeActivity : Activity() {
             }
             offset(0f,true)
     }
+    private fun appTile(app:Entry,sizing:Layout)=row().apply {
+                    orientation=LinearLayout.VERTICAL
+                    addView(ImageView(this@HomeActivity).apply { bindIcon(app,sizing.iconSize) },sizing.iconSize,sizing.iconSize)
+                    addView(label(app.label,13f).apply { setPadding(dp(4),dp(5),dp(4),0); setShadowLayer(0f,0f,0f,Color.TRANSPARENT) },match,wrap)
+                    tap { launch(app) }
+                    setOnLongClickListener { holdShortcut(getChildAt(0) as ImageView,app.id,null){pin(app)};true }
+                }
+
+    private fun chooseHomeApps(){
+        val entries=apps.map {it.id to it.label}
+        panels.chooseGridApps(entries,grid.ids(entries.map {it.first})){ids->grid.save(ids);render()}
+    }
+    private fun renderHomeGrid(){
+        deck.removeAllViews();quickSearch.visibility=View.GONE
+        val sizing=Layout(stage.width,(stage.height-dp(19)).coerceAtLeast(1),density,tablet,grid.columns)
+        val available=apps.associateBy {it.id}
+        val chosen=grid.ids(available.keys.toList()).mapNotNull(available::get)
+        grid.lastPage=(chosen.size-1).coerceAtLeast(0)/sizing.capacity
+        grid.page=grid.page.coerceIn(0,grid.lastPage)
+        shift=0f
+        if(chosen.isEmpty()){
+            if(loaded)deck.addView(label("Choose home apps").apply {
+                background=glass(0xaa445364,0xaa18222d,14);tap {chooseHomeApps()}
+            },FrameLayout.LayoutParams(dp(180),dp(46),Gravity.CENTER))
+            return
+        }
+        for(i in max(0,grid.page-1)..min(grid.lastPage,grid.page+1)){
+            val group=GridLayout(this).apply {tag=i;columnCount=sizing.columns;rowCount=sizing.rows}
+            chosen.drop(i*sizing.capacity).take(sizing.capacity).forEach {app->
+                group.addView(appTile(app,sizing),GridLayout.LayoutParams().apply {width=sizing.cellWidth;height=sizing.cellHeight})
+            }
+            deck.addView(group,match,match)
+        }
+        if(grid.lastPage>0)deck.addView(label("${grid.page+1} / ${grid.lastPage+1}",12f),FrameLayout.LayoutParams(match,dp(19),Gravity.BOTTOM))
+        offset(0f,false)
+    }
     private fun renderCards(previous:List<RootCard> = emptyList()) {
             zoom.clear();expansion=0f;dock.alpha=1f
             if(!drawer){quickSearch.alpha=1f;wall.scaleX=1f;wall.scaleY=1f}
+            if(gridHome){renderHomeGrid();return}
             val retained=mutableMapOf<TaskKey,View>()
             if(previous.isNotEmpty()){
                 for(j in deck.childCount-1 downTo 0){
@@ -917,11 +994,11 @@ class HomeActivity : Activity() {
                     if(key!=null && tasks.any {it.key==key})retained[key]=v else deck.removeViewAt(j)
                 }
             }else deck.removeAllViews()
-            val sizing=Layout(stage.width,stage.height,density)
+            val sizing=Layout(stage.width,stage.height,density,tablet)
             val history=recents.mapNotNull { id -> apps.find { it.id==id } }
             val last=if(rootEnabled) tasks.lastIndex else history.lastIndex
             card=card.coerceIn(0,max(0,last))
-            quickSearch.visibility=if(stacked && stage.height>dp(155)) View.VISIBLE else View.GONE
+            quickSearch.visibility=if(!tablet && stacked && stage.height>dp(155)) View.VISIBLE else View.GONE
             val width=if(stacked) min((stage.width*.56f).toInt(),(stage.height*.83f).toInt()) else sizing.cardWidth
             val height=if(stacked) min((stage.height*.7f).toInt(),width*3/2) else sizing.cardHeight
             val indices=if(stacked) min(last,card+3) downTo max(0,card-1) else max(0,card-2)..min(last,card+2)
@@ -1002,7 +1079,7 @@ class HomeActivity : Activity() {
         menu.background=glass(0xff424446,0xff080809,10)
         glide(progress,if(open) 1f else 0f,::reveal)
     }
-    private fun stride(grid:Boolean)=if(grid) stage.width else if(stacked) stage.width/2 else Layout(stage.width,stage.height,density).cardWidth+dp(12)
+    private fun stride(grid:Boolean)=if(grid || gridHome) stage.width else if(stacked) stage.width/2 else Layout(stage.width,stage.height,density,tablet).cardWidth+dp(12)
     private var shift=0f
     private fun offset(distance:Float,grid:Boolean){
         if(grid==drawer) shift=distance
@@ -1012,7 +1089,7 @@ class HomeActivity : Activity() {
         for(j in 0 until parent.childCount){
             val view=parent.getChildAt(j)
             val index=view.tag as? Int ?: continue
-            if(grid) view.translationX=(index-current)*gap+distance
+            if(grid || gridHome) view.translationX=(index-(if(grid)current else this.grid.page))*gap+distance
             else {
                 val pose=cardPose(index-current+distance/gap,stage.width,stage.height,gap,stacked)
                 view.translationX=pose.x; view.translationY=pose.y; view.rotation=pose.rotation
@@ -1027,6 +1104,12 @@ class HomeActivity : Activity() {
         else { card=index;renderCards();offset(stride(false)*.45f,false);move(0) }
     }
     private fun move(delta:Int){
+        if(gridHome && !drawer){
+            val next=(grid.page+delta).coerceIn(0,grid.lastPage)
+            glide(shift,((grid.page-next)*stage.width).toFloat(),{offset(it,false)}){
+                grid.page=next;renderCards()
+            };return
+        }
         val grid=drawer
         val current=if(grid) page else card
         val next=(current+delta).coerceIn(0,if(grid) maxPage else max(0,cardCount-1))
@@ -1117,8 +1200,8 @@ class HomeActivity : Activity() {
                 }else motion?.end()
                 val panel=deck.findViewWithTag<View>(card)
                 val sx=x-pos[0]; val sy=y-pos[1]
-                onCard=!fromDock && !pendingTask && !drawer && panel!=null && hit(panel,sx,sy)
-                emptyStart=!drawer && !fromDock && !hit(quickSearch,sx,sy) && (0 until deck.childCount).none {hit(deck.getChildAt(it),sx,sy)}
+                onCard=!gridHome && !fromDock && !pendingTask && !drawer && panel!=null && hit(panel,sx,sy)
+                emptyStart=!gridHome && !drawer && !fromDock && !hit(quickSearch,sx,sy) && (0 until deck.childCount).none {hit(deck.getChildAt(it),sx,sy)}
                 if(!emptyStart) lastTap=-1000L
                 velocity?.recycle(); velocity=VelocityTracker.obtain()
             }
@@ -1135,7 +1218,7 @@ class HomeActivity : Activity() {
             }
             when(drag){
                 Drag.PAGE -> {
-                    val edge=if(drawer) (dx>0 && page==0)||(dx<0 && page==maxPage) else (dx>0 && card==0)||(dx<0 && card>=cardCount-1)
+                    val edge=if(drawer) (dx>0 && page==0)||(dx<0 && page==maxPage) else if(gridHome) (dx>0 && grid.page==0)||(dx<0 && grid.page==grid.lastPage) else (dx>0 && card==0)||(dx<0 && card>=cardCount-1)
                     val limit=stride(drawer).toFloat()
                     offset(if(edge) dx*.2f else dx.coerceIn(-limit,limit),drawer)
                 }

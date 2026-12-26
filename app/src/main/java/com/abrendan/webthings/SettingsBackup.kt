@@ -12,9 +12,9 @@ import java.util.zip.*
  * enabled privilege modes, connection consent, history or task snapshots. */
 internal class SettingsBackup(private val context:Context) {
     private val prefs=context.getSharedPreferences("home",0)
-    private val common=setOf("groups","typeSearch","stacked","flowers","glassworks","EXPAND","OVERVIEW")
+    private val common=setOf("homeGrid","groups","typeSearch","stacked","flowers","glassworks","EXPAND","OVERVIEW")
     private val optional=setOf("HINT","RAISE","HOME","WAVE","SWITCH","nativeRecents","directPull")
-    private val strings=setOf("background","style","styleName","slot0","slot1","slot2","slot3")
+    private val strings=setOf("gridApps","gridColumns","background","style","styleName","slot0","slot1","slot2","slot3")
     private val wallpaper=AtomicFile(File(context.filesDir,"wallpaper.jpg"))
     private fun portable(key:String)=key in common || (BuildConfig.FLAVOR=="full" && key in optional) || key in strings || key.startsWith("icon:")
     private fun current()=prefs.all.filterKeys(::portable).mapValues {requireNotNull(it.value)}
@@ -24,9 +24,15 @@ internal class SettingsBackup(private val context:Context) {
     private fun validate(key:String,value:Any){
         require(key.length<=600)
         if(key in common || key in optional){require(value is Boolean);return}
-        require(value is String && value.length<=600)
+        require(value is String)
+        if(key=="gridApps"){
+            require(value.isEmpty() || value.split('|').all {it.length in 3..600 && ComponentName.unflattenFromString(it)!=null})
+            return
+        }
+        require(value.length<=600)
         when {
-            key=="background"->require(value in listOf("Pebbles","Flowers","Photo"))
+            key=="gridColumns"->require(value in listOf("0","2","3","4","5","6","7","8"))
+            key=="background"->require(value in listOf("Prism","Pebbles","Flowers","Photo"))
             key.startsWith("slot")->require(value.isEmpty() || value in DockSlots.defaults || ComponentName.unflattenFromString(value)!=null)
             key.startsWith("icon:")->{
                 require(ComponentName.unflattenFromString(key.substring(5))!=null)

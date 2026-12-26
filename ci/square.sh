@@ -135,3 +135,38 @@ for flavor in lite play; do
   if grep -Fq 'Root+' /tmp/screen.xml; then exit 1; fi
   tap 'Done'
 done
+
+# One pull from the physical edge opens SystemUI, not just the status bar.
+adb shell input swipe 320 1 320 640 410
+screen
+grep -Eq 'com.android.systemui:id/(notification_stack_scroller|quick_settings_panel|qs_frame|notification_panel|qs_header|qs_container)' /tmp/screen.xml
+adb shell cmd statusbar collapse
+sleep 1
+# Choose a single shortcut and preserve the selection across window sizes.
+adb shell wm size 1600x1440
+sleep 3
+tap 'webThings ▾'
+tap 'Settings'
+tap 'Home screen'
+screen
+locate 'App grid'
+tap 'Grid columns'
+tap '4 columns'
+tap 'Choose home apps'
+tap 'Clear selection'
+tap 'Clock'
+tap 'Done'
+for shape in 1600x1440 720x1440 1440x1800 720x720; do
+  adb shell wm size "$shape"
+  sleep 3
+  screen
+  locate 'Clock'
+  locate 'Toggle launcher'
+  if locate 'Calendar' | grep -q . && grep -Fq 'text="Calendar"' /tmp/screen.xml; then exit 1;fi
+  if [[ $shape == 720* ]]; then
+    if locate 'Just type'; then exit 1;fi
+  else
+    locate 'Just type'
+  fi
+  echo "Home shortcut verified at $shape"
+done

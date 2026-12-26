@@ -30,6 +30,12 @@ Your recent apps sit on the home screen as cards. Swipe sideways to move between
 
 In Normal mode a card shows the app's icon. With root access, cards show Android's still previews of your running tasks.
 
+## Home screen
+
+Prefer shortcuts instead of cards? In Normal mode, tap **Settings → Home screen** to switch to **App grid**. Pick **Choose home apps** to select your shortcuts, or hold an app in the drawer to add it to Home. **Grid columns** adjusts the spacing. Swipe sideways for more pages. Switching to Root or Root+ brings cards back without erasing the grid.
+
+Swipe down once from the top edge for Android’s notification shade.
+
 ## Launcher and dock
 
 - **Swipe up** on the dock or wallpaper, or tap the arrow, to open your apps.
@@ -55,16 +61,16 @@ In Normal mode a card shows the app's icon. With root access, cards show Android
 </tr>
 </table>
 
-- **Wallpapers:** Pebbles, Flowers or your own photo. A new wallpaper can also be set on the lock screen, where your device allows it.
+- **Wallpapers:** Pebbles, Flowers, Prism or your own photo. A new wallpaper can also be set on the lock screen, where your device allows it.
 - **Icons:** the original Glassworks style, your apps' default icons, or an installed ADW, Nova, Apex, GO or LauncherPro icon pack.
 - **Single apps:** choose a Glassworks illustration or import an image.
 - **Backups:** export your settings to a ZIP and import them again.
 
 A backup holds your dock, custom icons, wallpaper and preferences, so keep it private. It does not include history, previews or permissions. Install third-party icon packs separately.
 
-## Made for square screens, fine on tall ones
+## Phones, tablets and foldables
 
-webThings is designed with square keyboard phones such as the Zinwa Q25 in mind, and adjusts to other shapes.
+webThings is designed with square keyboard phones such as the Zinwa Q25 in mind, and adapts to other shapes. On a tablet or an unfolded phone with at least 600 dp on both sides, the TouchPad-inspired layout adds a centered search field, a wider card view, a six-icon dock and a denser launcher. The blue Prism wallpaper appears by default on large screens unless you’ve chosen another wallpaper. Fold back to the cover display for the compact layout.
 
 <div align="center">
 <img src="docs/screenshots/tall-home.png" width="230" alt="Home screen on a tall phone">
@@ -89,7 +95,7 @@ Only give root access to builds you trust, and save your work before flicking aw
 
 ### Root+ system gestures (experimental)
 
-The Full edition can optionally hook into Android's own swipe-up gesture through [LSPosed](https://github.com/LSPosed/LSPosed) (API 101 or newer). It targets Android 14 on the Zinwa Q25 and Android 17 on the Zinwa P26. **It has not yet been validated on physical hardware**, and other system launchers may not work. The Root+ handle works without it.
+The Full edition can optionally hook into Android's own swipe-up gesture through [LSPosed](https://github.com/LSPosed/LSPosed) (API 101 or newer). It targets Android 14 on the Zinwa Q25 and Android 17 on the Zinwa P26. Other system launchers may not work. The Root+ handle works without it.
 
 1. Set webThings as your Home app, start Root+ and check that navigation works.
 2. If you have an old separate webThings companion app, disable and uninstall it.
@@ -106,12 +112,10 @@ Get the latest version from the [Releases page](https://github.com/abrendan/webT
 |---|---|---|
 | `webThings-release-full.apk` | FOSS Full Edition | Normal, Root, Root+ |
 | `webThings-release-lite.apk` | FOSS Lite Edition | Normal, Root |
-| `webThings-play.aab` | Play Store Edition (upload bundle, not installable directly) | Normal, Root |
-| `webThings-debug.apk` | FOSS Full Edition, debug build | Normal, Root, Root+ |
 
 Then open webThings and choose **webThings → Settings → Default home app**. To switch back, pick your old launcher in Android's Home app settings.
 
-Settings shows which edition you have. The debug build is signed with a different key, so switching to or from it means uninstalling first. Export your settings before you do.
+Settings shows which edition you have.
 
 ## Build from source
 

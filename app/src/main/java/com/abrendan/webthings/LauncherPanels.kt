@@ -77,7 +77,14 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
     }
     private fun page(title:String,dark:Boolean):LinearLayout {
         begin(if(dark) 0xa4081016 else 0xffddddda);pageTitle=title
-        val body=column(); layer.addView(body,fill,fill)
+        val body=column()
+        val tablet=host.resources.configuration.run {tabletWindow(screenWidthDp,screenHeightDp)}
+        if(tablet){
+            layer.setBackgroundColor(0x78040e24)
+            body.background=surface(if(dark)0xff253447 else 0xfff6f6f4,if(dark)0xff081528 else 0xffddddda,14)
+            body.clipToOutline=true;body.isClickable=true;body.elevation=dp(14).toFloat()
+            layer.addView(body,FrameLayout.LayoutParams(minOf(dp(560),screen.width-dp(44)),screen.height*9/10,Gravity.CENTER))
+        }else layer.addView(body,fill,fill)
         val header=FrameLayout(host).apply { background=surface(0xff646e71,0xff222b30,0) }
         header.addView(text(title,17,true).apply { gravity=Gravity.CENTER },fill,fill)
         header.addView(text("Done",14,true).apply {
@@ -94,6 +101,24 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
     }
     private fun LinearLayout.note(body:String){
         spaced(text(body,14).apply {typeface=Typeface.DEFAULT;setPadding(dp(6),dp(4),dp(6),dp(4));setLineSpacing(0f,1.1f)})
+    }
+    fun chooseGridApps(entries:List<Pair<String,String>>,selected:List<String>,save:(List<String>)->Unit){
+        val content=page("Home apps",false)
+        content.note("Tap apps to add or remove them. New selections appear at the end. Changes save automatically.")
+        val ids=selected.toMutableList()
+        content.spaced(button("Clear selection"){save(emptyList());chooseGridApps(entries,emptyList(),save)})
+        content.spaced(button("Select all"){val all=entries.map {it.first};save(all);chooseGridApps(entries,all,save)})
+        for((id,title) in entries){
+            val item=text(title,16).apply {
+                minimumHeight=dp(48);gravity=Gravity.CENTER_VERTICAL;setPadding(dp(12),0,dp(12),0)
+            }
+            fun update(){
+                item.text=if(id in ids)"✓   $title" else title
+                item.background=if(id in ids)surface(0xffeff9df,0xffcde4ae) else surface(0xffffffff,0xffedeeeb)
+            }
+            update();item.action {if(!ids.remove(id))ids.add(id);update();save(ids)}
+            content.spaced(item)
+        }
     }
     fun modes(current:Mode,select:(Mode)->Unit){
         val content=page("Modes",false)
