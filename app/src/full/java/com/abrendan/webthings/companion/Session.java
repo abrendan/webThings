@@ -11,7 +11,7 @@ import android.util.DisplayMetrics;
 /** Only accept a handshake from the currently selected webThings HOME uid. */
 final class Session extends BroadcastReceiver {
     private static final String HOME="com.abrendan.webthings";
-    private static final String LINK=HOME+".ROOT_PLUS_V1";
+    private static final String LINK=HOME+".ROOT_PLUS_V2";
     private Application host;
     int features;
     private Messenger peer;

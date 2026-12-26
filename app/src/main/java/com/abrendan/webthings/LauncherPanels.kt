@@ -98,18 +98,18 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
     fun modes(current:Mode,select:(Mode)->Unit){
         val content=page("Modes",false)
         content.note("Choose how webThings handles open apps. You can switch back at any time.")
-        Mode.entries.forEach {mode->
+        Mode.entries.filter {it.title.isNotEmpty()}.forEach {mode->
             val active=mode==current
             val box=column().apply {
                 background=if(active)surface(0xfffafff2,0xffdae8c7) else surface(0xffffffff,0xffedeeeb)
                 setPadding(dp(12),dp(12),dp(12),dp(13))
                 addView(text(mode.title+if(active)"   ·   Active" else "",18).apply {if(active)setTextColor(0xff386c22.toInt())},fill,wrap)
                 note(mode.detail)
-                if(!active || mode==Mode.PLUS)spaced(button(if(mode==Mode.PLUS)"Root+ setup" else "Use ${mode.title}",!active){select(mode)})
+                if(!active || mode==Mode.PLUS)spaced(button(if(mode==Mode.PLUS)"${mode.title} setup" else "Use ${mode.title}",!active){select(mode)})
             }
             content.spaced(box)
         }
-        content.note("Both root modes use still previews kept in memory. Protected apps show an icon instead. This app cannot root your phone.")
+        content.note("Root features use still previews kept in memory. Protected apps show an icon instead. This app cannot root your phone.")
     }
     fun guide(title:String,steps:List<Pair<String,String>>,actions:List<Option>){
         val content=page(title,false)
@@ -134,6 +134,10 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
     }
     fun settings(groups:List<Pair<String,List<Option>>>,summary:String){
         val content=page("Settings",false)
+        val edition=host.getString(R.string.edition_name)
+        content.addView(text(edition,15).apply {
+            gravity=Gravity.CENTER;setTextColor(0xff355a68.toInt());setPadding(dp(6),dp(6),dp(6),dp(5))
+        },fill,wrap)
         for((heading,items) in groups){
             content.addView(text(heading,13).apply { setTextColor(0xff52656d.toInt());setPadding(dp(5),dp(12),0,dp(5)) },fill,wrap)
             val group=column().apply { background=surface(0xffffffff,0xfff1f1ed); clipToOutline=true }
@@ -157,7 +161,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
                 content.addView(status,fill,wrap)
             }
         }
-        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold and drag an app to pin it or swap dock slots. Hold and release a dock shortcut to delete it.\n\nwebThings 1.4.6 by abrendan",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
+        content.addView(text("Double-tap empty wallpaper to see all cards. Swipe up on a card to dismiss it, or on the dock for apps. Hold and drag an app to pin it or swap dock slots. Hold and release a dock shortcut to delete it.\n\nwebThings ${BuildConfig.VERSION_NAME} by abrendan${if(BuildConfig.DEBUG)" · Debug" else ""}",13).apply { typeface=Typeface.DEFAULT; setPadding(dp(6),dp(18),dp(6),0) },fill,wrap)
     }
     private fun button(caption:String,green:Boolean=false,click:()->Unit)=text(caption,15,true).apply {
         gravity=Gravity.CENTER; minimumHeight=dp(45)

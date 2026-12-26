@@ -16,14 +16,14 @@ import io.github.libxposed.api.XposedModule;
  * system_server or launched apps. No permissions, storage or network. */
 public final class CardTransition extends XposedModule {
     private static final String QS="com.android.quickstep.", HOST="com.android.launcher3";
-    private static final boolean A14=BuildConfig.QUICKSTEP_API==34;
+    private static final boolean A14=Build.VERSION.SDK_INT==34;
     private Session session;
     private final List<HookHandle> installed=new ArrayList<>();
     private void install(Method method,Hooker h){
         installed.add(hook(method).setExceptionMode(ExceptionMode.PROTECTIVE).intercept(h));
     }
     @Override public void onPackageReady(PackageReadyParam param){
-        if(Build.VERSION.SDK_INT!=BuildConfig.QUICKSTEP_API || !param.isFirstPackage()
+        if((!A14 && Build.VERSION.SDK_INT!=37) || !param.isFirstPackage()
                 || !HOST.equals(param.getPackageName()) || !HOST.equals(Application.getProcessName())
                 || (param.getApplicationInfo().flags & ApplicationInfo.FLAG_SYSTEM)==0)return;
         ClassLoader cl=param.getClassLoader();

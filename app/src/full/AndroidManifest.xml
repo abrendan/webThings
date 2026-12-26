@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <queries>
+        <package android:name="com.android.launcher3" />
+        <package android:name="com.abrendan.webthings.companion.a14" />
+        <package android:name="com.abrendan.webthings.companion.a17" />
+    </queries>
+    <application android:description="@string/description">
+        <service android:name=".WaveService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled launcher handle for cross-app dock and task gestures" />
+        </service>
+    </application>
+</manifest>

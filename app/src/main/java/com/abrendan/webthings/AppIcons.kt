@@ -13,8 +13,9 @@ import java.io.File
 /** Component-specific choices are independent of the global icon theme. */
 internal object AppIcons {
     private val images=LruCache<String,Bitmap>(20)
+    fun invalidate(){images.evictAll()}
     private fun key(id:String)="icon:$id"
-    private fun image(c:Context,id:String)=AtomicFile(File(c.filesDir,"icon-"+java.util.UUID.nameUUIDFromBytes(id.toByteArray())+".png"))
+    fun image(c:Context,id:String)=AtomicFile(File(c.filesDir,"icon-"+java.util.UUID.nameUUIDFromBytes(id.toByteArray())+".png"))
     fun choice(c:Context,id:String)=c.getSharedPreferences("home",0).getString(key(id),null)
     fun set(c:Context,id:String,value:String?){
         c.getSharedPreferences("home",0).edit().putString(key(id),value).apply()

@@ -31,6 +31,7 @@ class WaveCheck:Instrumentation(){
         val result=runCatching {
             val home=startActivitySync(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             waitFor("home"){home.hasWindowFocus()}
+            checkBackup(targetContext)
             com.abrendan.webthings.companion.checkLink(home.application)
             fun click(label:String){
                 var button:View?=null

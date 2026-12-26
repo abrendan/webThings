@@ -5,7 +5,7 @@ adb shell wm density 320
 adb shell wm size 720x720
 adb shell settings put system font_scale 1.05
 adb shell input keyevent 82
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk
 adb shell am start -W -n com.abrendan.webthings/.HomeActivity
 screen() {
   # Android can briefly lose its accessibility root on display resize.
@@ -44,11 +44,13 @@ read -r menuX menuY <<< "$(locate 'webThings ▾')"
 ((menuX < 240))
 tap 'webThings ▾'
 tap 'Settings'
+screen
+locate 'FOSS Full Edition'
 tap 'Launcher mode'
 tap 'Root+ setup'
-tap 'LSPosed companion'
+tap 'LSPosed integration'
 screen
-locate 'Companion'
+locate 'Integration'
 tap 'Root+ setup'
 tap 'Customize gestures'
 tap 'Navigation hint'
@@ -95,7 +97,7 @@ import time;time.sleep(1)
 invoke('list')
 PY
 # Run the gesture UI test only on a fresh, disposable emulator.
-adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb install -r -t app/build/outputs/apk/androidTest/full/debug/app-full-debug-androidTest.apk
 adb shell appops set com.abrendan.webthings SYSTEM_ALERT_WINDOW allow
 adb shell pm grant com.abrendan.webthings android.permission.POST_NOTIFICATIONS
 adb shell cmd package set-home-activity com.abrendan.webthings/.HomeActivity
@@ -115,4 +117,21 @@ for shape in 720x1440 1080x600; do
   adb shell input keyevent BACK
   screen
   locate 'webThings ▾'
+done
+
+# Replacing Full with either reduced flavor must not expose the service or mode.
+adb shell wm size 720x720
+for flavor in lite play; do
+  adb install -r app/build/outputs/apk/$flavor/debug/app-$flavor-debug.apk
+  adb shell am start -W -n com.abrendan.webthings/.HomeActivity
+  tap 'webThings ▾'
+  tap 'Settings'
+  screen
+  if [[ $flavor == lite ]]; then locate 'FOSS Lite Edition'; else locate 'Play Store Edition'; fi
+  tap 'Launcher mode'
+  screen
+  locate 'Normal'
+  locate 'Root'
+  if grep -Fq 'Root+' /tmp/screen.xml; then exit 1; fi
+  tap 'Done'
 done

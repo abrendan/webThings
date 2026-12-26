@@ -9,8 +9,8 @@ import java.io.*
 
 /** One request per process. Only the device's existing superuser manager can authorize this entry point. */
 object TaskReader {
-    private val api by lazy { Class.forName("android.app.IActivityTaskManager") }
-    private val service by lazy { Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null) }
+    internal val api by lazy { Class.forName("android.app.IActivityTaskManager") }
+    internal val service by lazy { Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null) }
     private val integer = Integer.TYPE
 
     private fun tasks(user:Int):List<TaskKey> {
@@ -26,15 +26,9 @@ object TaskReader {
     }
 
     // Use Android's existing Recents buffers only. Never request screen capture.
-    private val snapshots by lazy {SnapshotApi(api,requireNotNull(service))}
-    private fun gestureTasks(user:Int,items:List<TaskKey>):List<TaskKey>{
-        val top=(api.getMethod("getTasks",integer,Boolean::class.javaPrimitiveType,Boolean::class.javaPrimitiveType,integer)
-            .invoke(service,1,false,false,0) as List<*>).firstOrNull() as? ActivityManager.RunningTaskInfo ?: return emptyList()
-        if(top.javaClass.getField("userId").getInt(top)!=user || top.taskId!=items.firstOrNull()?.number)return emptyList()
-        return items
-    }
-    private fun preview(id:Int, low:Boolean,gesture:Boolean=false):PreviewFrame {
-        val snapshot=(if(gesture) snapshots.gesture(id) else snapshots.read(id,low)) ?: return PreviewFrame("No snapshot")
+    internal val snapshots by lazy {SnapshotApi(api,requireNotNull(service))}
+    internal fun decode(snapshot:Any?):PreviewFrame {
+        if(snapshot==null)return PreviewFrame("No snapshot")
         fun get(name:String)=snapshot.javaClass.getMethod(name).invoke(snapshot)
         if(snapshot.javaClass.methods.any {it.name=="wrapToBitmap" && it.parameterCount==0} &&
             snapshot.javaClass.methods.any {it.name=="closeBuffer" && it.parameterCount==0}) {
@@ -68,7 +62,7 @@ object TaskReader {
     private fun loadPreview(id:Int):PreviewFrame {
         var result=PreviewFrame("No snapshot")
         for(low in listOf(false,true)) {
-            val frame=try { preview(id,low) } catch(e:Exception) {
+            val frame=try { decode(snapshots.read(id,low)) } catch(e:Exception) {
                 val cause=e.cause ?: e
                 PreviewFrame(when(cause){
                     is SecurityException -> "Access denied"
@@ -90,23 +84,8 @@ object TaskReader {
         val action=request.readUTF()
         val items=tasks(user)
         out.writeInt(0x57543132)
-        if(action=="gesture" || action=="switchLeft" || action=="switchRight") {
-            val active=gestureTasks(user,items)
-            if(action=="gesture") {
-                val item=active.firstOrNull()
-                out.writeInt(if(item==null) 0 else 1)
-                if(item!=null){
-                    out.writeInt(item.number);out.writeUTF(item.pkg);out.flush()
-                    val frame=runCatching {preview(item.number,false,true)}.getOrNull() ?: PreviewFrame("Unavailable")
-                    frame.write(out)
-                }
-            } else {
-                val next=if(action=="switchLeft")active.getOrNull(1) else active.lastOrNull()?.takeIf {active.size>1}
-                val ok=next!=null && (api.getMethod("startActivityFromRecents",integer,Bundle::class.java).invoke(service,next.number,null) as Int)>=0
-                check(ok);out.writeInt(0)
-            }
-            out.flush()
-        } else if(action=="list") {
+        if(extraTask(action,user,items,out))return
+        if(action=="list") {
             out.writeInt(items.size)
             items.forEach { out.writeInt(it.number); out.writeUTF(it.pkg) }
             out.flush()

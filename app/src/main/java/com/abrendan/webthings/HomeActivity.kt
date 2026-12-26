@@ -18,19 +18,19 @@ import kotlin.math.*
 private data class Entry(val id: String, val label: String, val info: android.content.pm.ResolveInfo)
 
 class HomeActivity : Activity() {
-    private val prefs by lazy { getSharedPreferences("home", MODE_PRIVATE) }
+    internal val prefs by lazy { getSharedPreferences("home", MODE_PRIVATE) }
     private val loader = Executors.newSingleThreadExecutor()
     private val recents by lazy { prefs.getString("recent", "").orEmpty().split('|').filter(String::isNotEmpty).toMutableList() }
     private val density get() = resources.displayMetrics.density
     private fun dp(n: Int) = (density * n).roundToInt()
     private val match = ViewGroup.LayoutParams.MATCH_PARENT
     private val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
-    private lateinit var panels:LauncherPanels
+    internal lateinit var panels:LauncherPanels
     private lateinit var quickSearch:TextView
-    private var stacked=false
+    internal var stacked=false
     private lateinit var wall: ImageView
     private lateinit var zoom:CardZoom
-    private lateinit var stage: FrameLayout
+    internal lateinit var stage: FrameLayout
     private lateinit var deck: FrameLayout
     private lateinit var tray: FrameLayout
     private lateinit var pages: FrameLayout
@@ -38,7 +38,7 @@ class HomeActivity : Activity() {
     private lateinit var dockDrag:DockDrag
     private lateinit var dock: LinearLayout
     private lateinit var counter: TextView
-    private lateinit var search: EditText
+    internal lateinit var search: EditText
     private var apps = listOf<Entry>()
     private var drawer = false
     private var page = 0
@@ -66,6 +66,7 @@ class HomeActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         editingIcon=state?.getString("editingIcon")
+        initializeEdition()
         stacked=prefs.getBoolean("stacked",false)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val shell = row().apply { orientation = LinearLayout.VERTICAL }
@@ -187,6 +188,15 @@ class HomeActivity : Activity() {
     @Deprecated("Framework photo picker callback")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==201 || requestCode==202){
+            if(resultCode!=RESULT_OK)return
+            val uri=data?.data?.takeIf {it.scheme=="content"} ?: return toast("Choose a file from the Android picker")
+            if(requestCode==201)transferSettings(uri,false)
+            else panels.guide("Import",listOf("Replace portable settings?" to
+                "This replaces your dock, icon choices, wallpaper and preferences. Your launcher mode, permissions and history stay unchanged. Settings unavailable in this edition are skipped."),
+                listOf(Option("Import settings"){transferSettings(uri,true)},Option("Cancel"){settingsPage()}))
+            return
+        }
         if(requestCode==132){
             val id=editingIcon ?: return;editingIcon=null
             if(resultCode!=RESULT_OK)return
@@ -255,16 +265,16 @@ class HomeActivity : Activity() {
         acceptHomeGesture(intent)
     }
     private val root by lazy { RootCards(applicationInfo.sourceDir) }
-    private var rootEnabled=false
+    internal var rootEnabled=false
     private var checking=false
     private var pendingTask=false
     private var tasks=listOf<RootCard>()
     private val cardCount get()=if(rootEnabled) tasks.size else recents.size
-    private val locked get()=(getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isDeviceLocked
-    private var foreground=false
+    internal val locked get()=(getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isDeviceLocked
+    internal var foreground=false
 
     override fun onResume() {
-        super.onResume(); clearOpening();foreground=true;WaveService.visibility(true)
+        super.onResume(); clearOpening();foreground=true;showHome()
         if(HomeHandoff.drawer){HomeHandoff.drawer=false;show(true)}
         if(setup){setup=false;plusGuide()}
         centerNew=true;entering=!nativeLanding && !HomeHandoff.pending
@@ -279,8 +289,8 @@ class HomeActivity : Activity() {
     }
     override fun onPause(){
         if(resuming!=null){resuming=null;pendingTask=false}
-        if(!launchCommitted)clearOpening();updateTarget();WaveService.instance?.companionLink?.connect()
-        super.onPause();WaveService.visibility(false)
+        if(!launchCommitted)clearOpening();prepareDeparture()
+        super.onPause();leaveHome()
     }
     override fun onStop() {
         if(closing)motion?.end()
@@ -299,31 +309,20 @@ class HomeActivity : Activity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         toast(message)
     }
-    private var setup=false
+    internal var setup=false
     private var requested=Mode.NORMAL
     private var centerNew=false
     private var entering=false
     private val order=CardOrder()
     private var allTasks=listOf<RootCard>()
     private val grouped get()=prefs.getBoolean("groups",true)
-    private val mode get()=when {
+    internal val mode get()=when {
         !rootEnabled->Mode.NORMAL
-        prefs.getBoolean("plus",false) && Settings.canDrawOverlays(this) && WaveService.instance!=null->Mode.PLUS
+        plusActive()->Mode.PLUS
         else->Mode.ROOT
     }
-    private fun enabled(item:Shortcut)=prefs.getBoolean(item.name,item!=Shortcut.RAISE)
-    private fun stopPlus(){
-        prefs.edit().putBoolean("plus",false).apply()
-        stopService(Intent(this,WaveService::class.java))
-    }
-    private fun startPlus(){
-        if(!rootEnabled || !Settings.canDrawOverlays(this) || !foreground || locked){stopPlus();return}
-        prefs.edit().putBoolean("plus",true).apply()
-        updateTarget()
-        try {startForegroundService(Intent(this,WaveService::class.java))}
-        catch(_:RuntimeException){stopPlus();toast("Handle blocked. Root mode is still available.")}
-    }
-    private fun chooseMode(){
+    internal fun enabled(item:Shortcut)=prefs.getBoolean(item.name,defaultGesture(item))
+    internal fun chooseMode(){
         setup=false
         panels.modes(mode){target->when(target){
             Mode.NORMAL->{panels.hide();normalMode("Normal mode")}
@@ -331,89 +330,12 @@ class HomeActivity : Activity() {
             Mode.PLUS->plusGuide()
         }}
     }
-    private fun companionGuide(){
-        val variant=CompanionLink.variant
-        val installed=CompanionLink.installed(this)
-        val service=WaveService.instance
-        val enabled=prefs.getBoolean("companion",false)
-        val status=when {
-            variant==null->"No matching module. The regular Root+ handle, Root and Normal work independently."
-            !installed->"Install webThings-rootplus-$variant.apk from the same release. This is an optional companion, not a replacement launcher."
-            service==null->"Installed. Start Root+ first."
-            else->"Installed · ${service.companionLink.state}"
-        }
-        val options=mutableListOf<Option>()
-        if(installed && service!=null){
-            options.add(Option(if(enabled)"Disconnect module" else "Connect module"){
-                prefs.edit().putBoolean("companion",!enabled).apply()
-                updateTarget();service.companionLink.connect();companionGuide()
-            })
-            if(enabled){
-                options.add(Option("Check connection"){updateTarget();service.companionLink.connect();companionGuide()})
-                val native=prefs.getBoolean("nativeRecents",true)
-                if(native){
-                    val direct=prefs.getBoolean("directPull",true)
-                    options.add(Option(if(direct)"Use system motion" else "Use direct pull"){
-                        prefs.edit().putBoolean("directPull",!direct).apply();service.companionLink.connect();companionGuide()
-                    })
-                }
-                options.add(Option(if(native)"Use Android Recents" else "Use webThings cards"){
-                    prefs.edit().putBoolean("nativeRecents",!native).apply();service.companionLink.connect();companionGuide()
-                })
-            }
-        }
-        if(variant!=null)options.add(Option("Open GitHub releases"){open(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/abrendan/webThings/releases")))})
-        options.add(Option("Default home app"){open(Intent(Settings.ACTION_HOME_SETTINGS))})
-        options.add(Option("Root+ setup"){plusGuide()})
-        panels.guide("Companion",listOf("Experimental · $status" to "Android 14 targets Zinwa Q25. Android 17 targets Zinwa P26. Physical device testing is pending. Other Launcher3 builds may not match.",
-            "Last Home route" to ((service?.companionLink?.lastHome ?: "Not connected")+". Recents fallback is a backup, not a warning. If it appears here, Android showed Overview first."),
-            "1 · Prepare" to "Set webThings as Home. Use LSPosed with modern API 101 or later. Enable the matching companion for com.android.launcher3 only. Restart the phone.",
-            "2 · Connect" to "Update both APKs, restart, then connect. Direct pull lets webThings control movement after Android recognizes the swipe. Enable Pull for cards and Wave Launcher in Gestures. Pull up a little, pause for Wave, then slide across and release. Use system motion to revert. Recents fallback alone cannot replace the animation.",
-            "Recovery" to "Disconnect here or switch to Root or Normal. If navigation fails, disable the companion in LSPosed and reboot. Never enable it for SystemUI or Android Framework."),options)
-        if(service?.companionLink?.state=="Checking…")stage.postDelayed({if(panels.pageTitle=="Companion" && foreground && !isDestroyed)companionGuide()},3000)
-    }
-    private fun updateTarget(){
-        if(stage.width>0 && stage.height>0 && !search.isShown)CompanionLink.target=cardDestination(stage,stacked)
-    }
-    private fun plusGuide(){
-        val overlay=Settings.canDrawOverlays(this)
-        val supported=android.os.Build.VERSION.SDK_INT>=31
-        val status=when {
-            !supported->"Android 12 or later required."
-            !rootEnabled->"First approve webThings in your existing superuser manager."
-            !overlay->"Choose webThings in Android Settings and enable Display over other apps, then come back."
-            mode==Mode.PLUS->if(enabled(Shortcut.HINT))"Connected. The handle hides on Home and while locked." else "Connected. The hint is hidden. Hold just above the bottom center to open Wave."
-            else->WaveService.problem.ifEmpty {"Ready to start. Android may ask to show a notification with a Stop action."}
-        }
-        val actions=mutableListOf<Option>()
-        if(supported)actions.add(when {
-            !rootEnabled->Option("1 · Request root"){requestMode(Mode.PLUS)}
-            !overlay->Option("2 · Allow display over apps"){
-                setup=true
-                if(!open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName"))))setup=false
-            }
-            mode!=Mode.PLUS->Option("3 · Start Root+"){
-                startPlus();panels.hide()
-                if(android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
-                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),140)
-                stage.postDelayed({if(foreground && !isDestroyed)plusGuide()},550)
-            }
-            else->Option("Stop handle · use Root"){stopPlus();chooseMode()}
-        })
-        actions.add(Option("LSPosed companion"){companionGuide()})
-        actions.add(Option("Customize gestures"){gesturePage(true)})
-        actions.add(Option("All modes"){chooseMode()})
-        panels.guide("Root+",listOf("Handle mode · no module needed" to status,
-            "Root+ compatibility" to "Targets Zinwa Q25 and P26. Emulator checks only; not physically verified. For system gestures see LSPosed companion below.",
-            "Above the navigation bar" to "Hold the center handle without swiping to open Wave, then slide up to an app. Start above Android’s navigation area. Pull up for cards at any distance or sideways to switch. Hide the hint or raise the handle in Gestures. Without a compatible companion, Android controls system Recents.",
-            "Privacy & recovery" to "Pulling requests a still Android task preview, not live video. Some apps hide overlays. Stop from the notification or choose Normal in Modes. Revoke display permission in Android Settings if needed."),actions)
-    }
-    private fun gesturePage(plus:Boolean=mode==Mode.PLUS){
+    internal fun gesturePage(plus:Boolean=mode==Mode.PLUS){
         panels.gestures(Shortcut.entries.filter {plus || it==Shortcut.OVERVIEW || it==Shortcut.EXPAND},::enabled){
             prefs.edit().putBoolean(it.name,!enabled(it)).apply()
         }
     }
-    private fun requestMode(target:Mode){
+    internal fun requestMode(target:Mode){
         if(android.os.Build.VERSION.SDK_INT<31){toast("Root requires Android 12 or newer");return}
         panels.guide("Superuser",listOf("Allow task access?" to "webThings will ask your root manager for access to this profile’s Android tasks and previews. It can open and dismiss tasks. Save work before swiping away cards.",
             "Your choice" to "Only grant access to builds you trust. Switch to Normal to stop using root. You can revoke the permission separately in your root manager."),listOf(
@@ -434,7 +356,7 @@ class HomeActivity : Activity() {
                 if(enabling) toast(if(result.isEmpty()) "Root mode on · No recent tasks" else "Root mode on")
             }
             if(enabling && requested==Mode.PLUS){requested=Mode.NORMAL;plusGuide()}
-            else if(prefs.getBoolean("plus",false) && WaveService.instance==null)startPlus()
+            else restorePlus()
             val previous=tasks.map {it.key}
             val oldFrames=tasks.associateBy {it.key}
             val selected=if(centerNew)result.firstOrNull()?.key else tasks.getOrNull(card)?.key
@@ -657,6 +579,35 @@ class HomeActivity : Activity() {
             Option("Settings") { settingsPage() }
         ))
     }
+    private var transferring=false
+    private fun chooseBackup(importing:Boolean){
+        if(transferring)return
+        val picker=Intent(if(importing)Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType(if(importing)"*/*" else "application/zip")
+        if(!importing)picker.putExtra(Intent.EXTRA_TITLE,"webThings-settings.zip")
+        try{startActivityForResult(picker,if(importing)202 else 201)}
+        catch(_:ActivityNotFoundException){toast("No Android document picker available")}
+    }
+    private fun transferSettings(uri:Uri,importing:Boolean){
+        if(transferring)return
+        transferring=true
+        panels.guide("Backup",listOf("Please wait" to if(importing)"Checking backup…" else "Saving backup…"),emptyList())
+        loader.execute {
+            val backup=SettingsBackup(applicationContext)
+            val ok=runCatching {
+                if(importing)requireNotNull(contentResolver.openInputStream(uri)).use(backup::restore)
+                else requireNotNull(contentResolver.openOutputStream(uri,"wt")).use(backup::export)
+            }.isSuccess
+            runOnUiThread {
+                transferring=false
+                if(isDestroyed)return@runOnUiThread
+                panels.hide()
+                if(ok && importing){toast("Settings imported");recreate()}
+                else if(ok)toast("Settings exported")
+                else toast(if(importing)"Could not restore this backup. Check the file and available space." else "Could not save backup")
+            }
+        }
+    }
     private fun settingsPage(){
         if(search.isShown) show(true)
         val appearance=listOf(
@@ -676,7 +627,7 @@ class HomeActivity : Activity() {
         val multitasking=mutableListOf(Option("Launcher mode",if(checking) "Cancel" else mode.title){
             if(checking){panels.hide();normalMode("Cancelled")}else chooseMode()
         },Option("Gestures"){gesturePage()})
-        if(mode==Mode.PLUS)multitasking.add(Option("LSPosed companion",WaveService.instance?.companionLink?.state ?: "Off"){companionGuide()})
+        moduleOption()?.let {multitasking.add(it)}
         if(rootEnabled){
             multitasking.add(Option("Card groups",if(grouped)"Enabled" else "Disabled"){
                 val focus=tasks.getOrNull(card)?.key
@@ -687,7 +638,9 @@ class HomeActivity : Activity() {
         if(rootEnabled) multitasking.add(Option("Refresh previews") {
             if(!pendingTask){ panels.updateStatus("Reading snapshots…"); readTasks() }
         })
-        panels.settings(listOf("Appearance" to appearance,"Physical keyboard" to listOf(keyboard),"Multitasking" to multitasking,"System" to listOf(
+        panels.settings(listOf("Appearance" to appearance,"Physical keyboard" to listOf(keyboard),"Multitasking" to multitasking,"Backup" to listOf(
+            Option("Export settings"){chooseBackup(false)},Option("Import settings"){chooseBackup(true)}
+        ),"System" to listOf(
             Option("Default home app") { open(Intent(Settings.ACTION_HOME_SETTINGS)) },
             Option("Android settings") { open(Intent(Settings.ACTION_SETTINGS)) }
         )),previewSummary())
@@ -732,12 +685,12 @@ class HomeActivity : Activity() {
     }
     private fun back() { if(opening!=null)clearOpening() else if(dockDrag.active) dockDrag.cancel() else if(panels.visible) panels.hide() else if(drawer) show(search.visibility==View.VISIBLE) else { card=0; render() } }
     @Deprecated("Legacy Android back") override fun onBackPressed() = back()
-    private fun open(intent: Intent): Boolean = try {
+    internal fun open(intent: Intent): Boolean = try {
         if(launchCommitted)intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
         startActivity(intent); true } catch (_: ActivityNotFoundException) {
         toast("No compatible app installed"); false
     } catch (_: SecurityException) { toast("Android blocked this action"); false }
-    private fun toast(message: String) = Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
+    internal fun toast(message: String) = Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
     private fun saveRecent() { prefs.edit().putString("recent",recents.joinToString("|")).apply() }
     private var opening:View?=null
     private var launchCommitted=false

@@ -24,18 +24,12 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v5
       - name: Build and test without release credentials
-        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:bundleRelease :companion:assembleRelease
-      - name: Check companion scope and registration
         run: |
-          for api in a14 a17; do
-            apk="companion/build/outputs/apk/$api/release/companion-$api-release-unsigned.apk"
-            test "$(unzip -p "$apk" META-INF/xposed/scope.list)" = com.android.launcher3
-            test "$(unzip -p "$apk" META-INF/xposed/java_init.list)" = com.abrendan.webthings.companion.CardTransition
-            unzip -p "$apk" META-INF/xposed/module.prop | grep -qx staticScope=true
-            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.abrendan.webthings.companion.$api'"
-          done
-          if unzip -Z1 app/build/outputs/apk/release/app-release-unsigned.apk | grep 'META-INF/xposed/'; then exit 1; fi
-      - name: Sign and verify launcher, optional companions and Play bundle
+          bash gradlew --no-daemon :app:testFullDebugUnitTest :app:testLiteDebugUnitTest :app:testPlayDebugUnitTest \
+            :app:assembleFullDebug :app:assembleFullRelease :app:assembleLiteRelease :app:bundlePlayRelease
+      - name: Check module isolation and permissions
+        run: python3 ci/editions.py
+      - name: Sign and verify all four editions
         env:
           RELEASE_STORE: ${{ secrets.WEBTHINGS_RELEASE_P12 }}
           DEBUG_STORE: ${{ secrets.WEBTHINGS_DEBUG_P12 }}
@@ -49,32 +43,28 @@ jobs:
           printf %s "${DEBUG_STORE:?}" | base64 -d > "$keys/debug.p12"
           unset RELEASE_STORE DEBUG_STORE
           tools="$ANDROID_HOME/build-tools/35.0.0"
-          for variant in release debug; do
-            apk=app/build/outputs/apk/$variant/app-$variant.apk
+          for build in release-full release-lite debug; do
+            variant=release; flavor=${build#release-}
+            if [[ $build == debug ]]; then variant=debug; flavor=full; fi
+            apk=app/build/outputs/apk/$flavor/$variant/app-$flavor-$variant.apk
             if [[ $variant == release ]]; then apk=${apk%.apk}-unsigned.apk; fi
             "$tools/apksigner" sign --ks "$keys/$variant.p12" --ks-type PKCS12 --ks-pass env:STORE_PASSWORD --ks-key-alias webthings \
-              --out "webThings-$variant.apk" "$apk"
-            "$tools/apksigner" verify --print-certs "webThings-$variant.apk" > "$keys/$variant.info"
+              --out "webThings-$build.apk" "$apk"
+            "$tools/apksigner" verify --print-certs "webThings-$build.apk" > "$keys/$build.info"
             keytool -exportcert -alias webthings -keystore "$keys/$variant.p12" -storepass:env STORE_PASSWORD > "$keys/$variant.der"
-            grep -F "certificate SHA-256 digest: $(sha256sum "$keys/$variant.der" | cut -d' ' -f1)" "$keys/$variant.info"
+            grep -F "certificate SHA-256 digest: $(sha256sum "$keys/$variant.der" | cut -d' ' -f1)" "$keys/$build.info"
           done
           ! cmp -s "$keys/debug.der" "$keys/release.der" || exit 1
-          for api in a14 a17; do
-            "$tools/apksigner" sign --ks "$keys/release.p12" --ks-type PKCS12 --ks-pass env:STORE_PASSWORD --ks-key-alias webthings \
-              --out "webThings-rootplus-$api.apk" "companion/build/outputs/apk/$api/release/companion-$api-release-unsigned.apk"
-            "$tools/apksigner" verify --print-certs "webThings-rootplus-$api.apk" > "$keys/$api.info"
-            grep -F "certificate SHA-256 digest: $(sha256sum "$keys/release.der" | cut -d' ' -f1)" "$keys/$api.info"
-          done
-          jarsigner -keystore "$keys/release.p12" -storepass:env STORE_PASSWORD -signedjar webThings-play.aab app/build/outputs/bundle/release/app-release.aab webthings
+          jarsigner -keystore "$keys/release.p12" -storepass:env STORE_PASSWORD -signedjar webThings-play.aab app/build/outputs/bundle/playRelease/app-play-release.aab webthings
           jarsigner -verify -strict -keystore "$keys/release.p12" -storepass:env STORE_PASSWORD webThings-play.aab webthings
       - name: Attach verified builds to private prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(awk -F"'" '/versionName/{print $2}' app/build.gradle)
-          gh release create "android-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" webThings-release.apk webThings-debug.apk webThings-play.aab webThings-rootplus-a14.apk webThings-rootplus-a17.apk \
+          gh release create "android-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" webThings-release-full.apk webThings-release-lite.apk webThings-play.aab webThings-debug.apk \
             --target "$GITHUB_SHA" --prerelease --title "webThings $version" \
-            --notes 'Install webThings-release.apk for regular use. Optional experimental LSPosed APKs: a14 targets the Zinwa Q25, a17 the P26. Not verified on physical devices. Select only the matching Android version and scope to com.android.launcher3. See Settings → Launcher mode → Root+ setup. The debug APK uses a separate certificate. Upload the signed AAB to Play Console. Switching signatures requires uninstalling and clears preferences.'
+            --notes 'Full includes optional Root+ and the Android 14/17 integration. Disable and remove old standalone companions before enabling webThings for Launcher3 in LSPosed. Lite and Play include Normal and Root only. Debug has Full features and a separate signature. Settings shows the edition and provides ZIP export/import. Back up before switching signing identities.'
   square-android14:
     runs-on: ubuntu-latest
     permissions:
@@ -91,7 +81,7 @@ jobs:
       - name: Build test APK and enable emulator acceleration
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
-          bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          bash gradlew --no-daemon :app:assembleFullDebug :app:assembleFullDebugAndroidTest :app:assembleLiteDebug :app:assemblePlayDebug
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2

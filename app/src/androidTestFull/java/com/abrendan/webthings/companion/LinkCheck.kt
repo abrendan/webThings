@@ -23,7 +23,7 @@ fun checkLink(app:Application){
         if(m.what==6 && m.arg1>100)home.countDown()
         true
     })
-    fun send(intent:Intent)=app.sendBroadcast(intent.setAction(app.packageName+".ROOT_PLUS_V1").setPackage(app.packageName),
+    fun send(intent:Intent)=app.sendBroadcast(intent.setAction(app.packageName+".ROOT_PLUS_V2").setPackage(app.packageName),
         null,BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle())
     try {
         send(Intent().putExtra("direct",true).putExtra("recents",true).putExtra("wave",true).putExtra("peer",endpoint).putExtra("attempt",42).putExtra("card",RectF(20f,100f,650f,600f)))

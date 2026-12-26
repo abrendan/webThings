@@ -6,16 +6,15 @@ import android.content.pm.ApplicationInfo
 import android.graphics.RectF
 import android.os.*
 
-/** The base APK never loads LSPosed. The framework side can only send a
+/** Only the scoped Launcher3 process loads the module. The framework side can only send a
  * version acknowledgement or a bounded dock selection to an active session. */
 internal class CompanionLink(private val service:WaveService){
     companion object {
         const val HOST="com.android.launcher3"
         val variant get()=when(Build.VERSION.SDK_INT){34->"a14";37->"a17";else->null}
-        val installedName get()="com.abrendan.webthings.companion.$variant"
-        fun installed(context:Context)=variant!=null && runCatching {
-            context.packageManager.getApplicationInfo(installedName,0).enabled
-        }.getOrDefault(false)
+        fun legacy(context:Context)=listOf("a14","a17").any { api->runCatching {
+            context.packageManager.getApplicationInfo("com.abrendan.webthings.companion.$api",0).enabled
+        }.getOrDefault(false) }
         var target=RectF()
     }
     private val prefs=service.getSharedPreferences("home",Context.MODE_PRIVATE)
@@ -50,12 +49,12 @@ internal class CompanionLink(private val service:WaveService){
         };true
     })
     private fun broadcast(intent:Intent){
-        if(Build.VERSION.SDK_INT>=34)service.sendBroadcast(intent.setAction("com.abrendan.webthings.ROOT_PLUS_V1").setPackage(HOST),
+        if(Build.VERSION.SDK_INT>=34)service.sendBroadcast(intent.setAction("com.abrendan.webthings.ROOT_PLUS_V2").setPackage(HOST),
             null,BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle())
     }
     fun connect(){
         if(!prefs.getBoolean("companion",false)){stop();return}
-        if(!installed(service) || target.isEmpty){stop();state="Not available";return}
+        if(variant==null || target.isEmpty){stop();state="Not available";return}
         try {
             if(!service.getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_HOME)){
                 stop();state="Set webThings as Home";return

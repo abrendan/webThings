@@ -9,22 +9,38 @@ android {
         applicationId 'com.abrendan.webthings'
         minSdk 26
         targetSdk 36
-        versionCode 16
-        versionName '1.4.6'
+        versionCode 17
+        versionName '1.5.0'
         testInstrumentationRunner 'com.abrendan.webthings.WaveCheck'
     }
+    buildFeatures { buildConfig true }
+    flavorDimensions 'edition'
+    productFlavors {
+        full {
+            dimension 'edition'
+            resValue 'string','edition_name','FOSS Full Edition'
+        }
+        lite {
+            dimension 'edition'
+            resValue 'string','edition_name','FOSS Lite Edition'
+        }
+        play {
+            dimension 'edition'
+            resValue 'string','edition_name','Play Store Edition'
+        }
+    }
+    sourceSets {
+        lite.java.srcDir 'src/standard/java'
+        play.java.srcDir 'src/standard/java'
+    }
+    packaging { resources { merges += 'META-INF/xposed/*' } }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
 }
-dependencies { testImplementation 'junit:junit:4.13.2' }
-
-// Only the test APK includes the companion's control channel. No Xposed dependency.
-def testLink = tasks.register('copyTestLink', Sync) {
-    from('../companion/src/main/java') { include '**/Session.java', '**/DockPull.java' }
-    into layout.buildDirectory.dir('generated/linkCheck')
+dependencies {
+    fullCompileOnly 'io.github.libxposed:api:101.0.1'
+    testImplementation 'junit:junit:4.13.2'
 }
-android.sourceSets.androidTest.java.srcDir(layout.buildDirectory.dir('generated/linkCheck'))
-tasks.matching { it.name == 'preDebugAndroidTestBuild' || it.name == 'compileDebugAndroidTestKotlin' }.configureEach { dependsOn testLink }
