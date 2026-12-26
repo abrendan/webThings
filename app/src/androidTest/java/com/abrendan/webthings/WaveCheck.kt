@@ -33,7 +33,7 @@ class WaveCheck:Instrumentation(){
             com.abrendan.webthings.companion.checkLink(home.application)
             fun click(label:String){
                 var button:View?=null
-                waitFor(label){button=find {it.contentDescription==label || it is TextView && it.text.toString()==label};button!=null}
+                waitFor(label){button=find {it.isClickable && (it.contentDescription==label || it is TextView && it.text.toString()==label)};button!=null}
                 runOnMainSync {check(checkNotNull(button).performClick())}
             }
             fun changeIcon(label:String){
