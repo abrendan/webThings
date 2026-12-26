@@ -149,7 +149,12 @@ tap 'Settings'
 tap 'Status bar'
 sleep 2
 screen
-locate 'Android'
+if ! locate 'Status bar'; then
+  adb shell input swipe 380 510 380 230 410
+  screen
+fi
+locate 'Status bar'
+grep -Fq 'text="Android"' /tmp/screen.xml
 tap 'Done'
 screen
 locate 'Search apps'
