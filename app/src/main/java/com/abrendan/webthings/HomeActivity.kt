@@ -213,8 +213,14 @@ class HomeActivity : Activity() {
         if(HomeHandoff.drawer){HomeHandoff.drawer=false;show(true)}
         if(setup){setup=false;plusGuide()}
         centerNew=true;entering=true
+        val returning=HomeHandoff.take()
+        if(returning!=null && !locked && rootEnabled && mode==Mode.PLUS && !drawer){
+            entering=false
+            allTasks=listOf(returning);tasks=allTasks;card=0
+            renderCards()
+        }
         refresh()
-        if(!checking && !pendingTask && prefs.getBoolean("root",false)) readTasks()
+        if(!pendingTask && (checking || prefs.getBoolean("root",false))) readTasks()
     }
     override fun onPause(){super.onPause();WaveService.visibility(false)}
     override fun onStop() {
@@ -223,7 +229,7 @@ class HomeActivity : Activity() {
         if(panels.overview) panels.hide()
         if(rootEnabled && !pendingTask && !checking) root.cancel()
         allTasks=emptyList();tasks=emptyList()
-        if(rootEnabled) { stopMotion(); deck.removeAllViews() }
+        if(rootEnabled) { stopMotion(); deck.removeAllViews();dock.alpha=1f;expansion=0f }
         super.onStop()
     }
     private fun normalMode(message:String){
@@ -310,11 +316,11 @@ class HomeActivity : Activity() {
             },Option("Cancel"){chooseMode()}))
     }
     private fun readTasks(){
-        if(locked){ checking=false; return }
+        if(locked){checking=false;return}
         root.execute("list",fail={normalMode("Root unavailable or denied. Using normal cards.")}) { result ->
             val enabling=checking
             checking=false
-            if(!foreground || locked) return@execute
+            if(!foreground || locked){if(enabling && !locked)checking=true;return@execute}
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             if(!rootEnabled){
                 rootEnabled=true; prefs.edit().putBoolean("root",true).apply()
@@ -323,6 +329,7 @@ class HomeActivity : Activity() {
             if(enabling && requested==Mode.PLUS){requested=Mode.NORMAL;plusGuide()}
             else if(prefs.getBoolean("plus",false) && WaveService.instance==null)startPlus()
             val previous=tasks.map {it.key}
+            val oldFrames=tasks.associateBy {it.key}
             val selected=if(centerNew)result.firstOrNull()?.key else tasks.getOrNull(card)?.key
             centerNew=false
             allTasks=mergePreviews(allTasks,result)
@@ -334,6 +341,8 @@ class HomeActivity : Activity() {
                 if(tracking) { tracking=false; velocity?.recycle(); velocity=null }
                 render()
             } else for(i in tasks.indices){
+                if(oldFrames[tasks[i].key]===tasks[i])continue
+                if(panels.overview && tasks[i].image==null && oldFrames[tasks[i].key]?.image!=null)panels.hide()
                 if(panels.overview) tasks[i].image?.let { panels.showPreview(i,it) }
                 val view=deck.findViewWithTag<View>(i) as? LinearLayout ?: continue
                 val image=view.findViewWithTag<ImageView>("preview") ?: continue
@@ -346,7 +355,7 @@ class HomeActivity : Activity() {
                     if(app!=null) image.bindIcon(app,dp(64)) else image.setImageDrawable(packageManager.defaultActivityIcon)
                 }
             }
-            if(entering && tasks.isNotEmpty() && !drawer && !panels.visible && !tracking && !pendingTask){
+            if(entering && tasks.getOrNull(card)?.status?.let {it!="Loading"}==true && !drawer && !panels.visible && !tracking && !pendingTask){
                 entering=false
                 deck.postOnAnimation {
                     if(!tracking && !drawer && !pendingTask && foreground && !panels.visible && motion==null){

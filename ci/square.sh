@@ -43,7 +43,37 @@ tap 'Toggle launcher'
 screen
 locate 'Launcher ▾'
 adb shell input keyevent BACK
-sleep 1
+screen
+locate "webThings ▾"
+adb shell input swipe 360 574 360 208 355
 screen
 locate "Launcher ▾"
 adb shell pidof com.abrendan.webthings
+# Exercise the exact native helper protocol on the disposable AOSP test image.
+# Only test-built software and the emulator's Settings task are present.
+adb root
+adb wait-for-device
+adb shell am start -W -a android.settings.SETTINGS
+sleep 2
+python3 - <<'PY'
+import subprocess,struct,io
+apk=subprocess.check_output(['adb','shell','pm','path','com.abrendan.webthings'],text=True).splitlines()[0].split(':')[1].strip()
+def invoke(action):
+ command=f'CLASSPATH={apk} /system/bin/app_process /system/bin com.abrendan.webthings.TaskReader'
+ # adb shell -T transports binary streams without a PTY.
+ p=subprocess.run(['adb','shell','-T',command],input=struct.pack('>IH',0,len(action))+action.encode(),capture_output=True,timeout=40)
+ if p.returncode: raise RuntimeError(p.stderr.decode(errors='replace')[-1500:])
+ f=io.BytesIO(p.stdout)
+ def integer():return struct.unpack('>i',f.read(4))[0]
+ def string():return f.read(struct.unpack('>H',f.read(2))[0]).decode()
+ assert integer()==0x57543132
+ tasks=[(integer(),string()) for _ in range(integer())]
+ assert tasks and tasks[0][1]=='com.android.settings',tasks
+ reason=string();n=integer();frame=f.read(n)
+ print(action,reason,n)
+ assert reason=='Ready' and n>0 and frame.startswith(b'\xff\xd8')
+invoke('gesture')
+subprocess.run(['adb','shell','am','start','-W','-n','com.abrendan.webthings/.HomeActivity'],check=True)
+import time;time.sleep(1)
+invoke('list')
+PY

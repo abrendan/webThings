@@ -30,12 +30,13 @@ class WaveService:Service(){
     private var x=0f; private var y=0f; private var startX=0f;private var startY=0f
     private var pressed=false;private var wave=false;private var previewing=false
     private var holdY=0f
+    private var frame:RootCard?=null
     private val up get()=startY-y
     private val height get()=resources.displayMetrics.heightPixels.toFloat()
     private fun enabled(action:Shortcut)=prefs.getBoolean(action.name,true)
     private val available get()=prefs.getBoolean("plus",false) && prefs.getBoolean("root",false) && Settings.canDrawOverlays(this)
     private val screen=object:BroadcastReceiver(){
-        override fun onReceive(c:Context,i:Intent){if(i.action==Intent.ACTION_SCREEN_OFF) hide() else refresh()}
+        override fun onReceive(c:Context,i:Intent){if(i.action==Intent.ACTION_SCREEN_OFF){HomeHandoff.clear();hide()} else refresh()}
     }
     override fun onBind(i:Intent?)=null
     override fun onCreate(){
@@ -78,7 +79,7 @@ class WaveService:Service(){
     private fun disable(reason:String){problem=reason;prefs.edit().putBoolean("plus",false).apply();hide();stopSelf()}
     override fun onDestroy(){if(instance===this)instance=null;unregisterReceiver(screen);hide();root.shutdown();super.onDestroy()}
     private fun cancel(){
-        pressed=false;wave=false;previewing=false;grip.removeCallbacks(hold);root.cancel()
+        frame=null;pressed=false;wave=false;previewing=false;grip.removeCallbacks(hold);root.cancel()
         layer?.let {v-> v.animate().cancel();if(v.parent!=null)runCatching{wm.removeViewImmediate(v)}};layer=null
     }
     private val hold=Runnable {
@@ -106,7 +107,7 @@ class WaveService:Service(){
             if(!previewing && up>dp(16) && abs(dx)<up && (enabled(Shortcut.HOME)||enabled(Shortcut.DRAWER))){
                 previewing=true
                 root.execute("gesture",fail={if(pressed && !wave)layer?.fallback()}) {cards->
-                    if(pressed && !wave && !locked)layer?.snapshot(cards.firstOrNull())
+                    if(pressed && !wave && !locked){frame=cards.firstOrNull();layer?.snapshot(frame)}
                 }
             }
             layer?.pull(up,dx,action,pullRange(height,density))
@@ -129,10 +130,20 @@ class WaveService:Service(){
         }
     }
     private fun home(drawer:Boolean){
-        HomeHandoff.drawer=drawer
+        HomeHandoff.begin(drawer,if(wave || drawer)null else frame)
         launch(Intent(this,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }
-    private fun launch(i:Intent){try{startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}catch(_:RuntimeException){HomeHandoff.drawer=false;notice("Could not open app")}}
+    private fun launch(i:Intent){try{startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}catch(_:RuntimeException){HomeHandoff.clear();notice("Could not open app")}}
     private fun notice(message:String)=Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
 }
-internal object HomeHandoff {var drawer=false}
+internal object HomeHandoff {
+    private var frame:RootCard?=null
+    var drawer=false
+    private val timer=Handler(Looper.getMainLooper())
+    private val expire=Runnable {clear()}
+    fun begin(openDrawer:Boolean,card:RootCard?){
+        clear();drawer=openDrawer;frame=card?.takeIf {it.image!=null};timer.postDelayed(expire,1100)
+    }
+    fun take():RootCard?=frame.also {clear()}
+    fun clear(){timer.removeCallbacks(expire);frame=null;drawer=false}
+}

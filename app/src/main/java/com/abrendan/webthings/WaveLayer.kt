@@ -20,6 +20,8 @@ internal class WaveLayer(c:Context):FrameLayout(c){
         background=GradientDrawable().apply {setColor(0xd2172027.toInt());cornerRadius=dp(14).toFloat()}
         setPadding(dp(14),dp(6),dp(14),dp(6));visibility=GONE
     }
+    private val crop=Rect()
+    private var radius=0f
     private var image=false
     private var amount=0f
     private var horizontal=0f
@@ -29,6 +31,9 @@ internal class WaveLayer(c:Context):FrameLayout(c){
     val targets=mutableListOf<Intent?>()
     init {
         addView(backdrop,-1,-1);photo.background=shape;addView(photo,-1,-1)
+        photo.outlineProvider=object:ViewOutlineProvider(){
+            override fun getOutline(view:View,outline:Outline){outline.setRoundRect(crop,radius)}
+        }
         addView(message,LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {topMargin=dp(10)})
         java.util.concurrent.ForkJoinPool.commonPool().execute {
             val store=WallpaperStore(c);val bitmap=runCatching {store.picture(store.current)}.getOrNull()
@@ -52,9 +57,14 @@ internal class WaveLayer(c:Context):FrameLayout(c){
         val ch=if(stacked) min(area*.7f,cw*1.5f) else layout.cardHeight.toFloat()
         val pose=cardPose(0f,w,area,1,stacked)
         backdrop.alpha=(value*3).coerceIn(0f,1f)
-        photo.scaleX=1f-(1-cw/w)*value;photo.scaleY=1f-(1-ch/h)*value
+        val sx=1f-(1-cw/w)*value;val sy=1f-(1-ch/h)*value
+        // Match Home's CENTER_CROP instead of stretching square displays.
+        val scale=max(sx,sy)
+        photo.scaleX=scale;photo.scaleY=scale
+        val padX=(w*(1-sx/scale)*.5f).roundToInt();val padY=(h*(1-sy/scale)*.5f).roundToInt()
+        crop.set(padX,padY,w-padX,h-padY);radius=dp(14)*value/scale
         photo.translationX=(pose.x+horizontal*.12f)*value;photo.translationY=(dp(28)+area*.5f-h*.5f+pose.y)*value
-        photo.rotation=pose.rotation*value;shape.cornerRadius=dp(20)*value;photo.invalidateOutline()
+        photo.rotation=pose.rotation*value;photo.invalidateOutline()
     }
     fun pull(up:Float,dx:Float,action:Shortcut?,range:Float){
         horizontal=dx;transform((up/(range*.8f)).coerceIn(0f,1f))
