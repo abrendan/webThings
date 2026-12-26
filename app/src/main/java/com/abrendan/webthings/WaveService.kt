@@ -33,7 +33,7 @@ class WaveService:Service(){
     private var frame:RootCard?=null
     private val up get()=startY-y
     private val height get()=resources.displayMetrics.heightPixels.toFloat()
-    private fun enabled(action:Shortcut)=prefs.getBoolean(action.name,true)
+    private fun enabled(action:Shortcut)=prefs.getBoolean(action.name,action!=Shortcut.RAISE)
     private val available get()=prefs.getBoolean("plus",false) && prefs.getBoolean("root",false) && Settings.canDrawOverlays(this)
     private val screen=object:BroadcastReceiver(){
         override fun onReceive(c:Context,i:Intent){if(i.action==Intent.ACTION_SCREEN_OFF){HomeHandoff.clear();hide()} else refresh()}
@@ -67,13 +67,18 @@ class WaveService:Service(){
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_SECURE or
             (if(touch) WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),PixelFormat.TRANSLUCENT).apply {
         gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        if(Build.VERSION.SDK_INT>=30)setFitInsetsTypes(WindowInsets.Type.systemBars())
-        if(touch)y=dp(3)
+        if(Build.VERSION.SDK_INT>=30){
+            setFitInsetsTypes(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or
+                (if(touch) WindowInsets.Type.mandatorySystemGestures() or WindowInsets.Type.systemGestures() else 0))
+            if(touch)setFitInsetsIgnoringVisibility(true)
+        }
+        if(touch)y=dp(if(enabled(Shortcut.RAISE))36 else 12)
     }
     private fun refresh(){
         if(!available){disable("Display over other apps is off.");return}
         if(homeVisible || locked){hide();return}
-        if(grip.parent==null)try {wm.addView(grip,params(dp(86),dp(24),true))}catch(_:RuntimeException){disable("Android could not attach the handle.")}
+        grip.getChildAt(0).visibility=if(enabled(Shortcut.HINT))View.VISIBLE else View.INVISIBLE
+        if(grip.parent==null)try {wm.addView(grip,params(dp(86),dp(30),true))}catch(_:RuntimeException){disable("Android could not attach the handle.")}
     }
     private fun hide(){cancel();if(grip.parent!=null)runCatching {wm.removeViewImmediate(grip)}}
     private fun disable(reason:String){problem=reason;prefs.edit().putBoolean("plus",false).apply();hide();stopSelf()}
@@ -82,8 +87,14 @@ class WaveService:Service(){
         frame=null;pressed=false;wave=false;previewing=false;grip.removeCallbacks(hold);root.cancel()
         layer?.let {v-> v.animate().cancel();if(v.parent!=null)runCatching{wm.removeViewImmediate(v)}};layer=null
     }
+    private fun showLayer():Boolean {
+        if(layer!=null)return true
+        return try {layer=WaveLayer(this);wm.addView(layer,params(-1,-1,false));true}
+        catch(_:RuntimeException){disable("Gesture overlay unavailable.");false}
+    }
     private val hold=Runnable {
-        if(pressed && !locked && enabled(Shortcut.WAVE) && up>dp(19) && up<pullRange(height,density) && abs(y-holdY)<dp(14)) {
+        val still=hypot(x-startX,y-startY)<=ViewConfiguration.get(this).scaledTouchSlop
+        if(pressed && !locked && enabled(Shortcut.WAVE) && (still || up>dp(19)) && up<pullRange(height,density) && abs(y-holdY)<dp(14) && showLayer()) {
             wave=true;root.cancel();grip.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             layer?.wave(x,up)
         }
@@ -91,14 +102,18 @@ class WaveService:Service(){
     private fun gesture(e:MotionEvent){
         if(!available || locked || homeVisible || e.pointerCount>1 || e.actionMasked==MotionEvent.ACTION_CANCEL){cancel();return}
         x=e.rawX;y=e.rawY
-        if(e.actionMasked==MotionEvent.ACTION_DOWN){cancel();pressed=true;startX=x;startY=y;holdY=y;return}
+        if(e.actionMasked==MotionEvent.ACTION_DOWN){
+            cancel();pressed=true;startX=x;startY=y;holdY=y
+            if(enabled(Shortcut.WAVE))grip.postDelayed(hold,360)
+            return
+        }
         if(!pressed)return
         val dx=x-startX
         val action=pullAction(dx,up,height,density,::enabled)
         if(e.actionMasked==MotionEvent.ACTION_MOVE){
             if(wave){layer?.wave(x,up);return}
             if(layer==null && (up>dp(10) || abs(dx)>dp(22))){
-                try {layer=WaveLayer(this);wm.addView(layer,params(-1,-1,false))}catch(_:RuntimeException){disable("Gesture overlay unavailable.");return}
+                if(!showLayer())return
             }
             if(abs(y-holdY)>dp(9) || (up>dp(19) && startY-holdY<=dp(19))){
                 grip.removeCallbacks(hold);holdY=y

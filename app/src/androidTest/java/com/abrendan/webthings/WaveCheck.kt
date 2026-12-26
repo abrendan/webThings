@@ -30,8 +30,23 @@ class WaveCheck:Instrumentation(){
         val result=runCatching {
             val home=startActivitySync(Intent(targetContext,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             waitFor("home"){home.hasWindowFocus()}
+            // Simulate Quickstep's v1 callback, including its correlation token.
+            val token=ParcelUuid(java.util.UUID.randomUUID())
+            val target=android.graphics.RectF(60f,80f,600f,650f)
+            val received=java.util.concurrent.CountDownLatch(1)
+            val reply=Messenger(Handler(Looper.getMainLooper()){msg->
+                if(msg.obj==token && msg.data.getParcelable("gesture_nav_contract_icon_position",android.graphics.RectF::class.java)==target)received.countDown()
+                true
+            })
+            val request=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).putExtra(HomeContract.EXTRA,Bundle().apply {
+                putParcelable("android.intent.extra.USER",android.os.Process.myUserHandle())
+                putParcelable("android.intent.extra.COMPONENT_NAME",ComponentName("com.android.settings","com.android.settings.Settings"))
+                putParcelable("android.intent.extra.REMOTE_CALLBACK",Message.obtain().apply {obj=token;replyTo=reply})
+            })
+            check(HomeContract.respond(request,target));check(received.await(2,java.util.concurrent.TimeUnit.SECONDS))
+            check(!HomeContract.respond(request,target))
             // Only the throwaway emulator test profile is used. No root grants or device changes.
-            prefs.edit().putBoolean("root",true).putBoolean("plus",true).putBoolean("WAVE",true).putBoolean("HOME",false).putBoolean("DRAWER",false).commit()
+            prefs.edit().putBoolean("HINT",true).putBoolean("RAISE",false).putBoolean("root",true).putBoolean("plus",true).putBoolean("WAVE",true).putBoolean("HOME",false).putBoolean("DRAWER",false).commit()
             runOnMainSync {home.startForegroundService(service)}
             waitFor("foreground service"){WaveService.instance!=null}
             check(find {it.contentDescription?.startsWith("webThings •")==true}==null)
@@ -40,7 +55,7 @@ class WaveCheck:Instrumentation(){
             waitFor("handle"){handle=find {it.contentDescription?.startsWith("webThings •")==true};handle!=null}
             val xy=IntArray(2)
             runOnMainSync {val v=checkNotNull(handle);v.getLocationOnScreen(xy);xy[0]+=v.width/2;xy[1]+=v.height/2}
-            val start=SystemClock.uptimeMillis()
+            var start=SystemClock.uptimeMillis()
             fun send(action:Int,dx:Int,dy:Int){
                 val event=MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,(xy[0]+dx).toFloat(),(xy[1]+dy).toFloat(),0)
                 event.source=InputDevice.SOURCE_TOUCHSCREEN
@@ -55,10 +70,24 @@ class WaveCheck:Instrumentation(){
             waitFor("cancel dock"){find {it is ImageView && it.contentDescription=="Launcher"}==null}
             runOnMainSync {WaveService.visibility(true)}
             waitFor("hidden handle"){find {it.contentDescription?.startsWith("webThings •")==true}==null}
+            val oldY=xy[1]
+            prefs.edit().putBoolean("HINT",false).putBoolean("RAISE",true).commit()
+            runOnMainSync {WaveService.visibility(false)}
+            waitFor("invisible touch zone"){handle=find {it.contentDescription?.startsWith("webThings •")==true};handle!=null}
+            runOnMainSync {
+                val v=checkNotNull(handle) as ViewGroup
+                check(!v.getChildAt(0).isShown);v.getLocationOnScreen(xy);xy[0]+=v.width/2;xy[1]+=v.height/2
+                check(xy[1]<oldY)
+            }
+            start=SystemClock.uptimeMillis();send(MotionEvent.ACTION_DOWN,0,0)
+            waitFor("stationary Wave hold"){find {it is ImageView && it.contentDescription=="Launcher"}!=null}
+            send(MotionEvent.ACTION_UP,0,0)
+            waitFor("cancel after hold"){find {it is ImageView && it.contentDescription=="Launcher"}==null}
+            runOnMainSync {WaveService.visibility(true)}
         }
         targetContext.stopService(service)
         val restore=prefs.edit()
-        for(key in listOf("root","plus","WAVE","HOME","DRAWER")){
+        for(key in listOf("root","plus","WAVE","HOME","DRAWER","RAISE","HINT")){
             val saved=original[key] as? Boolean
             if(saved==null)restore.remove(key) else restore.putBoolean(key,saved)
         }

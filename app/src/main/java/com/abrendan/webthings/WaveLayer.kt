@@ -50,7 +50,7 @@ internal class WaveLayer(c:Context):FrameLayout(c){
         amount=value
         if(!image)return
         val w=width.coerceAtLeast(1);val h=height.coerceAtLeast(1)
-        val area=(h-dp(28+dockIconDp(resources.configuration.screenWidthDp,resources.configuration.screenHeightDp)+10)).coerceAtLeast(1)
+        val area=(h-dp(32+dockIconDp(resources.configuration.screenWidthDp,resources.configuration.screenHeightDp)+10)).coerceAtLeast(1)
         val layout=Layout(w,area,density)
         val stacked=prefs.getBoolean("stacked",false)
         val cw=if(stacked) min(w*.56f,area*.83f) else layout.cardWidth.toFloat()
@@ -63,7 +63,7 @@ internal class WaveLayer(c:Context):FrameLayout(c){
         photo.scaleX=scale;photo.scaleY=scale
         val padX=(w*(1-sx/scale)*.5f).roundToInt();val padY=(h*(1-sy/scale)*.5f).roundToInt()
         crop.set(padX,padY,w-padX,h-padY);radius=dp(14)*value/scale
-        photo.translationX=(pose.x+horizontal*.12f)*value;photo.translationY=(dp(28)+area*.5f-h*.5f+pose.y)*value
+        photo.translationX=(pose.x+horizontal*.12f)*value;photo.translationY=(dp(32)+area*.5f-h*.5f+pose.y)*value
         photo.rotation=pose.rotation*value;photo.invalidateOutline()
     }
     fun pull(up:Float,dx:Float,action:Shortcut?,range:Float){

@@ -76,12 +76,19 @@ class HomeActivity : Activity() {
                 max(i.systemWindowInsetRight,cut?.safeInsetRight?:0),bottom); i
         }
         val bar = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        menu = label("webThings ▾",14f).apply { background=glass(0xff424446,0xff080809,10); setPadding(dp(9),0,dp(9),0); tap { options() } }
-        bar.addView(menu,FrameLayout.LayoutParams(wrap,match,Gravity.START))
+        menu = label("webThings ▾",14f).apply {
+            background=glass(0xff424446,0xff080809,10);setPadding(dp(11),0,dp(11),0)
+            maxWidth=dp((resources.configuration.screenWidthDp/2-38).coerceAtLeast(70))
+            if(android.os.Build.VERSION.SDK_INT>=26)setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+            tap { options() }
+        }
+        bar.addView(menu,FrameLayout.LayoutParams(wrap,match,Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply {
+            setMargins(0,dp(3),dp(7),dp(4))
+        })
         val clock = TextClock(this).apply { gravity = Gravity.CENTER; textSize=15f; typeface=Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); format12Hour="h:mm"; format24Hour="HH:mm" }
         bar.addView(clock, FrameLayout.LayoutParams(wrap,match,Gravity.CENTER))
-        bar.addView(StatusStrip(this).apply { tap { options() } },FrameLayout.LayoutParams(dp(56),match,Gravity.END))
-        shell.addView(bar,match,dp(28))
+        bar.addView(StatusStrip(this).apply { tap { options() } },FrameLayout.LayoutParams(dp(56),match,Gravity.LEFT).apply {leftMargin=dp(6)})
+        shell.addView(bar,match,dp(32))
         val screen=FrameLayout(this).apply {
             background=GradientDrawable().apply { setColor(Color.BLACK); cornerRadius=dp(21).toFloat() }
             clipToOutline=true
@@ -140,6 +147,7 @@ class HomeActivity : Activity() {
         } else window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (android.os.Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(0) { back() }
         drawDock()
+        acceptHomeGesture(intent)
     }
     private val backgrounds by lazy { WallpaperStore(this) }
     private var savingWallpaper=false
@@ -200,7 +208,29 @@ class HomeActivity : Activity() {
             }
         }
     }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); panels.hide(); setup=false; show(HomeHandoff.drawer);HomeHandoff.drawer=false }
+    // Quickstep owns the running task surface. Reply before the spring settles
+    // and suppress our second fullscreen animation only when the send succeeds.
+    private var nativeLanding=false
+    private fun acceptHomeGesture(incoming:Intent){
+        if(!prefs.getBoolean("root",false) || locked || !incoming.hasCategory(Intent.CATEGORY_HOME) ||
+            !incoming.hasExtra(HomeContract.EXTRA))return
+        fun reply(){
+            if(isDestroyed || locked || drawer || stage.width<=0 || stage.height<=0)return
+            if(HomeContract.respond(incoming,cardDestination(stage,stacked))){
+                nativeLanding=true;entering=false
+            }
+        }
+        if(stage.isLaidOut && !stage.isLayoutRequested)reply() else stage.addOnLayoutChangeListener(object:View.OnLayoutChangeListener {
+            override fun onLayoutChange(v:View,l:Int,t:Int,r:Int,b:Int,ol:Int,ot:Int,or:Int,ob:Int){
+                v.removeOnLayoutChangeListener(this);reply()
+            }
+        })
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent);panels.hide();setup=false
+        show(HomeHandoff.drawer);HomeHandoff.drawer=false
+        acceptHomeGesture(intent)
+    }
     private val root by lazy { RootCards(applicationInfo.sourceDir) }
     private var rootEnabled=false
     private var checking=false
@@ -214,7 +244,7 @@ class HomeActivity : Activity() {
         super.onResume(); foreground=true;WaveService.visibility(true)
         if(HomeHandoff.drawer){HomeHandoff.drawer=false;show(true)}
         if(setup){setup=false;plusGuide()}
-        centerNew=true;entering=true
+        centerNew=true;entering=!nativeLanding
         val returning=HomeHandoff.take()
         if(returning!=null && !locked && rootEnabled && mode==Mode.PLUS && !drawer){
             entering=false
@@ -226,7 +256,7 @@ class HomeActivity : Activity() {
     }
     override fun onPause(){super.onPause();WaveService.visibility(false)}
     override fun onStop() {
-        foreground=false
+        foreground=false;nativeLanding=false
         zoom.clear();dockDrag.cancel()
         if(panels.overview) panels.hide()
         if(rootEnabled && !pendingTask && !checking) root.cancel()
@@ -253,7 +283,7 @@ class HomeActivity : Activity() {
         prefs.getBoolean("plus",false) && Settings.canDrawOverlays(this) && WaveService.instance!=null->Mode.PLUS
         else->Mode.ROOT
     }
-    private fun enabled(item:Shortcut)=prefs.getBoolean(item.name,true)
+    private fun enabled(item:Shortcut)=prefs.getBoolean(item.name,item!=Shortcut.RAISE)
     private fun stopPlus(){
         prefs.edit().putBoolean("plus",false).apply()
         stopService(Intent(this,WaveService::class.java))
@@ -279,7 +309,7 @@ class HomeActivity : Activity() {
             !supported->"Android 12 or later required."
             !rootEnabled->"First approve webThings in your existing superuser manager."
             !overlay->"Choose webThings in Android Settings and enable Display over other apps, then come back."
-            mode==Mode.PLUS->"Connected. The handle hides on Home and while locked."
+            mode==Mode.PLUS->if(enabled(Shortcut.HINT))"Connected. The handle hides on Home and while locked." else "Connected. The hint is hidden. Hold just above the bottom center to open Wave."
             else->WaveService.problem.ifEmpty {"Ready to start. Android may ask to show a notification with a Stop action."}
         }
         val actions=mutableListOf<Option>()
@@ -300,7 +330,7 @@ class HomeActivity : Activity() {
         actions.add(Option("Customize gestures"){gesturePage(true)})
         actions.add(Option("All modes"){chooseMode()})
         panels.guide("Root+",listOf("Setup · no module needed" to status,
-            "Above the navigation bar" to "Pull the small silver handle up for cards. Pull farther for apps, pause for Wave or flick sideways to switch. Android’s original Home and Recents gestures stay available.",
+            "Above the navigation bar" to "Hold the center handle without swiping to open Wave, then slide up to an app. Start above Android’s navigation area. Pull for cards, farther for apps or sideways to switch. Hide the hint or raise the handle in Gestures. Android still controls system Recents.",
             "Privacy & recovery" to "Pulling requests a still Android task preview, not live video. Some apps hide overlays. Stop from the notification or choose Normal in Modes. Revoke display permission in Android Settings if needed."),actions)
     }
     private fun gesturePage(plus:Boolean=mode==Mode.PLUS){

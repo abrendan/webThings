@@ -8,9 +8,11 @@ internal enum class Mode(val title:String,val detail:String){
     PLUS("Root+","Root plus a small handle above Android navigation. Pull to shrink an app preview into Home, switch tasks or open the Wave dock from other apps. Requires Display over other apps. No module or reboot.")
 }
 internal enum class Shortcut(val title:String,val help:String){
+    HINT("Navigation hint","Show the silver webThings bar. Turning it off keeps the same touch area active above Android navigation."),
+    RAISE("Raise gesture area","Move the handle another 24 dp up if Android still takes your swipes."),
     HOME("Pull for cards","Swipe up a short distance and release. Slide back to cancel."),
     DRAWER("Long pull for apps","Swipe nearly halfway up the display to open the drawer."),
-    WAVE("Wave Launcher","Pull up slightly, pause, then slide across the dock. Release on an icon. Return to the bottom to cancel."),
+    WAVE("Wave Launcher","Hold still on the handle or pause after a short pull. Slide up and across the dock. Release on an icon. Return to the bottom to cancel."),
     SWITCH("Quick switch","Flick left for the previous task, right to cycle the other way."),
     EXPAND("Pull a card down","Drag down on the center card to expand it. Swipe up to dismiss."),
     OVERVIEW("Double-tap overview","Double-tap empty wallpaper to see all cards.")

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ $(adb shell getprop ro.kernel.qemu | tr -d "\r") == 1 ]]
-adb shell wm size 720x720
 adb shell wm density 320
+adb shell wm size 720x720
 adb shell settings put system font_scale 1.05
 adb shell input keyevent 82
 adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -38,6 +38,8 @@ tap 'Settings'
 tap 'Launcher mode'
 tap 'Root+ setup'
 tap 'Customize gestures'
+tap 'Navigation hint'
+tap 'Raise gesture area'
 tap 'Wave Launcher'
 tap 'Done'
 tap 'Toggle launcher'
@@ -84,3 +86,17 @@ adb shell appops set com.abrendan.webthings SYSTEM_ALERT_WINDOW allow
 adb shell pm grant com.abrendan.webthings android.permission.POST_NOTIFICATIONS
 adb shell am instrument -w com.abrendan.webthings.test/com.abrendan.webthings.WaveCheck | tee /tmp/wave-result
 grep -q WAVE_CHECK_OK /tmp/wave-result
+
+# Normal mode without root, on a tall display and a compact landscape display.
+for shape in 720x1440 1080x600; do
+  adb shell wm size "$shape"
+  adb shell am start -W -n com.abrendan.webthings/.HomeActivity
+  screen
+  locate 'webThings ▾'
+  tap 'Toggle launcher'
+  screen
+  locate 'Launcher ▾'
+  adb shell input keyevent BACK
+  screen
+  locate 'webThings ▾'
+done
