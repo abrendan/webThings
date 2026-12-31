@@ -7,6 +7,13 @@ import kotlin.math.*
 
 /** Shares the activity's pointer stream so ordinary swipes still launch the drawer. */
 internal class DockDrag(private val surface:FrameLayout,private val dock:LinearLayout) {
+    /** Somewhere besides the dock that can take the dragged icon. */
+    interface Target {
+        fun move(x:Float,y:Float,overDock:Boolean)
+        fun drop(x:Float,y:Float)
+        fun end()
+    }
+    private var target:Target?=null
     private val density=surface.resources.displayMetrics.density
     private val ghost=ImageView(surface.context)
     private var source:ImageView?=null
@@ -17,8 +24,9 @@ internal class DockDrag(private val surface:FrameLayout,private val dock:LinearL
     private var finish:((Int?)->Unit)?=null
     private val origin=IntArray(2)
     val active get()=source!=null
-    fun begin(icon:ImageView,x:Float,y:Float,action:(Int?)->Unit){
+    fun begin(icon:ImageView,x:Float,y:Float,other:Target?=null,action:(Int?)->Unit){
         cancel()
+        target=other
         source=icon; x0=x; y0=y; finish=action
         icon.getLocationOnScreen(origin)
         val size=max(icon.width,icon.height)
@@ -56,15 +64,19 @@ internal class DockDrag(private val surface:FrameLayout,private val dock:LinearL
                 val child=dock.getChildAt(it); x>=child.left && x<child.right
             } else null
             highlight(index ?: -1)
+            target?.move(e.rawX,e.rawY,index!=null)
         }
         if(e.actionMasked==MotionEvent.ACTION_UP){
             val action=finish; val destination=if(moved) hover else null
+            val other=target;target=null
             cancel()
-            if(destination!=-1) action?.invoke(destination)
+            if(destination!=-1) action?.invoke(destination) else other?.drop(e.rawX,e.rawY)
+            other?.end()
         }
     }
     fun cancel(){
         highlight(-1); source?.alpha=1f; source=null; finish=null; moved=false
         ghost.animate().cancel(); surface.removeView(ghost);ghost.setImageDrawable(null)
+        val other=target;target=null;other?.end()
     }
 }

@@ -23,6 +23,9 @@ class HomeActivity : Activity() {
     private val tablet by lazy { resources.getBoolean(R.bool.tablet_layout) }
     private val grid by lazy {HomeGrid(prefs)}
     private val gridHome get()=!rootEnabled && !checking && !prefs.getBoolean("root",false) && grid.enabled
+    private val continuous get()=!prefs.getBoolean("pagedDrawer",false)
+    private var listKey:Any?=null
+    private var gridDragging:String?=null
     private val loader = Executors.newSingleThreadExecutor()
     private val recents by lazy { prefs.getString("recent", "").orEmpty().split('|').filter(String::isNotEmpty).toMutableList() }
     private val density get() = resources.displayMetrics.density
@@ -650,7 +653,7 @@ class HomeActivity : Activity() {
         }
     }
     private fun previewSummary():String {
-        if(gridHome)return "Normal mode · Swipe sideways for more home apps. Hold an icon to customize it."
+        if(gridHome)return "Normal mode · Swipe sideways for more home apps. Hold and drag an icon to move it."
         if(!rootEnabled) return "Normal mode shows launch shortcuts. Root mode shows available Android task snapshots."
         if(tasks.isEmpty()) return "No recent tasks."
         val states=tasks.groupingBy {it.status}.eachCount()
@@ -709,6 +712,10 @@ class HomeActivity : Activity() {
             }
         }
         appearance.addAll(listOf(
+            Option("App list",if(continuous)"Continuous" else "Pages") {
+                prefs.edit().putBoolean("pagedDrawer",continuous).apply()
+                prepared=false;listKey=null;render()
+            },
             Option("Card style",if(stacked) "Stacked" else "Classic") {
                 stacked=!stacked; prefs.edit().putBoolean("stacked",stacked).apply();render()
             },
@@ -853,12 +860,12 @@ class HomeActivity : Activity() {
     private fun place(item:String,from:Int?,to:Int){
         saveSlots(DockSlots.drop(slots(),item,from,to),to)
     }
-    private fun holdShortcut(icon:ImageView,item:String,from:Int?,onHold:()->Unit){
+    private fun holdShortcut(icon:ImageView,item:String,from:Int?,target:DockDrag.Target?=null,onHold:()->Unit){
         if(!tracking || !dock.isShown || drag!=Drag.WAIT){onHold();return}
         tracking=false;velocity?.recycle();velocity=null;lastTap=-1000L
-        dockDrag.begin(icon,x0,y0){ dest -> if(dest==null) onHold() else place(item,from,dest) }
+        dockDrag.begin(icon,x0,y0,target){ dest -> if(dest==null) onHold() else place(item,from,dest) }
     }
-    private fun refreshIcons(){panels.hide();prepared=false;drawDock();render()}
+    private fun refreshIcons(){panels.hide();prepared=false;listKey=null;drawDock();render()}
     private fun editIcon(app:Entry){
         fun select(value:String?){AppIcons.set(this,app.id,value);refreshIcons()}
         val choices=Motif.entries.map {kind->
@@ -875,7 +882,8 @@ class HomeActivity : Activity() {
         val home=if(!gridHome)emptyList() else {
             val ids=grid.ids(apps.map {it.id})
             listOf(Option(if(app.id in ids)"Remove from Home" else "Add to Home"){
-                grid.save(if(app.id in ids)ids-app.id else ids+app.id);render()
+                val slots=grid.slots(apps.map {it.id})
+                grid.choose(if(app.id in ids)GridSlots.remove(slots,app.id) else GridSlots.add(slots,app.id));render()
             })
         }
         panels.menu(home+listOf(Option("Change icon"){editIcon(app)})+List(4){ i->Option("Dock · ${i+1}"){place(app.id,null,i)} } +
@@ -902,7 +910,7 @@ class HomeActivity : Activity() {
                             if(custom && chosen==null){toast("This pack has no readable appfilter icon map");return@applyPack}
                             pack=chosen
                             prefs.edit().putString("style",id).putString("styleName",installed.find {it.id==id}?.label ?: id).apply()
-                            panels.hide();drawDock();render()
+                            panels.hide();listKey=null;drawDock();render()
                         }
                     }
                 }
@@ -993,9 +1001,13 @@ class HomeActivity : Activity() {
         else stage.post { if(!prepared && !drawer && !tracking && !isDestroyed && stage.height>0) renderPages() }
         reveal(if(drawer) 1f else 0f)
     }
+    private var listQuery=""
     private fun renderPages() {
-            if(prepared && page==0 && pages.tag==0) { offset(0f,true); return }
+            if(prepared && page==0 && pages.tag==0) { (pages.getChildAt(0) as? ScrollView)?.scrollTo(0,0);offset(0f,true); return }
             prepared=true
+            counter.visibility=if(continuous)View.GONE else View.VISIBLE
+            if(continuous){renderList();return}
+            listKey=null
             pages.removeAllViews()
             val sizing=Layout(stage.width,max(1,stage.height-dp(20)),density,tablet)
             val results=filtered()
@@ -1016,27 +1028,64 @@ class HomeActivity : Activity() {
             }
             offset(0f,true)
     }
-    private fun appTile(app:Entry,sizing:Layout)=row().apply {
+    /** One vertically scrolling list. Kept while unchanged, since it holds every app. */
+    private fun renderList(){
+        val sizing=Layout(stage.width,max(1,stage.height-dp(20)),density,tablet)
+        val results=filtered()
+        val query=search.text.toString().trim()
+        maxPage=0;page=0;pages.tag=0
+        val key=listOf(results.map {Triple(it.id,it.label,it.info.activityInfo.applicationInfo.sourceDir)},sizing.width,sizing.height,style,pack!=null,loaded)
+        if(key==listKey && pages.getChildAt(0)!=null)return
+        listKey=key
+        val kept=if(query==listQuery)(pages.getChildAt(0) as? ScrollView)?.scrollY ?: 0 else 0
+        listQuery=query
+        pages.removeAllViews()
+        if(results.isEmpty()){
+            pages.addView(label(if(loaded) "No matching apps" else "Loading apps…"),match,match);return
+        }
+        val list=GridLayout(this).apply {columnCount=sizing.columns}
+        val waiting=ArrayDeque<Pair<ImageView,Entry>>()
+        results.forEachIndexed {index,app->
+            val now=index<sizing.capacity*2
+            val tile=appTile(app,sizing,now)
+            if(!now)waiting.add(tile.getChildAt(0) as ImageView to app)
+            list.addView(tile,GridLayout.LayoutParams().apply {width=sizing.cellWidth;height=sizing.cellHeight})
+        }
+        val scroll=ScrollView(this).apply {isVerticalScrollBarEnabled=true;addView(list)}
+        pages.addView(scroll,match,match)
+        if(kept>0)scroll.post {scroll.scrollTo(0,kept)}
+        // Draw the rest of the icons a few at a time to keep the first swipe smooth.
+        fun bind(){
+            if(scroll.parent==null || isDestroyed)return
+            repeat(min(8,waiting.size)){val (image,app)=waiting.removeFirst();image.bindIcon(app,sizing.iconSize)}
+            if(waiting.isNotEmpty())pages.post {bind()}
+        }
+        if(waiting.isNotEmpty())pages.post {bind()}
+    }
+    private fun appTile(app:Entry,sizing:Layout,icon:Boolean=true,move:DockDrag.Target?=null)=row().apply {
                     orientation=LinearLayout.VERTICAL
-                    addView(ImageView(this@HomeActivity).apply { bindIcon(app,sizing.iconSize) },sizing.iconSize,sizing.iconSize)
+                    addView(ImageView(this@HomeActivity).apply { if(icon)bindIcon(app,sizing.iconSize) },sizing.iconSize,sizing.iconSize)
                     addView(label(app.label,13f).apply { setPadding(dp(4),dp(5),dp(4),0); setShadowLayer(0f,0f,0f,Color.TRANSPARENT) },match,wrap)
                     tap { launch(app) }
-                    setOnLongClickListener { holdShortcut(getChildAt(0) as ImageView,app.id,null){pin(app)};true }
+                    setOnLongClickListener { holdShortcut(getChildAt(0) as ImageView,app.id,null,move){pin(app)};true }
                 }
 
     private fun chooseHomeApps(){
         val entries=apps.map {it.id to it.label}
-        panels.chooseGridApps(entries,grid.ids(entries.map {it.first})){ids->grid.save(ids);render()}
+        val all=entries.map {it.first}
+        panels.chooseGridApps(entries,grid.ids(all)){ids->grid.choose(GridSlots.select(grid.slots(all),ids));render()}
     }
     private fun renderHomeGrid(){
         deck.removeAllViews();quickSearch.visibility=View.GONE
         val sizing=Layout(stage.width,(stage.height-dp(19)).coerceAtLeast(1),density,tablet,grid.columns)
         val available=apps.associateBy {it.id}
-        val chosen=grid.ids(available.keys.toList()).mapNotNull(available::get)
-        grid.lastPage=(chosen.size-1).coerceAtLeast(0)/sizing.capacity
+        val slots=grid.slots(available.keys.toList())
+        val chosen=slots.map {it?.let(available::get)}
+        // A drag can also drop onto one new page.
+        grid.lastPage=chosen.indexOfLast {it!=null}.coerceAtLeast(0)/sizing.capacity+if(gridDragging!=null)1 else 0
         grid.page=grid.page.coerceIn(0,grid.lastPage)
         shift=0f
-        if(chosen.isEmpty()){
+        if(chosen.all {it==null} && gridDragging==null){
             if(loaded)deck.addView(label("Choose home apps").apply {
                 background=glass(0xaa445364,0xaa18222d,14);tap {chooseHomeApps()}
             },FrameLayout.LayoutParams(dp(180),dp(46),Gravity.CENTER))
@@ -1044,13 +1093,72 @@ class HomeActivity : Activity() {
         }
         for(i in max(0,grid.page-1)..min(grid.lastPage,grid.page+1)){
             val group=GridLayout(this).apply {tag=i;columnCount=sizing.columns;rowCount=sizing.rows}
-            chosen.drop(i*sizing.capacity).take(sizing.capacity).forEach {app->
-                group.addView(appTile(app,sizing),GridLayout.LayoutParams().apply {width=sizing.cellWidth;height=sizing.cellHeight})
+            for(cell in 0 until sizing.capacity){
+                val index=i*sizing.capacity+cell
+                val app=chosen.getOrNull(index)
+                val view=if(app==null)View(this) else appTile(app,sizing,move=GridMove(app.id,index,sizing))
+                if(app!=null && app.id==gridDragging)view.alpha=.28f
+                group.addView(view,GridLayout.LayoutParams().apply {width=sizing.cellWidth;height=sizing.cellHeight})
             }
             deck.addView(group,match,match)
         }
         if(grid.lastPage>0)deck.addView(label("${grid.page+1} / ${grid.lastPage+1}",12f),FrameLayout.LayoutParams(match,dp(19),Gravity.BOTTOM))
         offset(0f,false)
+    }
+    /** Drag a home icon to any cell, across pages, or onto the Remove strip. */
+    private inner class GridMove(val id:String,val from:Int,val sizing:Layout):DockDrag.Target {
+        private var cell:View?=null
+        private var remove:TextView?=null
+        private var edge=0
+        private var destination:Int?=null
+        private var removing=false
+        private val flip=object:Runnable {
+            override fun run(){
+                val next=(grid.page+edge).coerceIn(0,grid.lastPage)
+                if(edge!=0 && next!=grid.page){
+                    grid.page=next;renderCards();cell?.visibility=View.INVISIBLE;destination=null
+                    stage.postDelayed(this,800)
+                }
+            }
+        }
+        private fun show(){
+            if(cell!=null)return
+            gridDragging=id;renderCards()
+            cell=View(this@HomeActivity).apply {background=glass(0x55d8f5ff,0x55367699,12);visibility=View.INVISIBLE}
+            stage.addView(cell,FrameLayout.LayoutParams(sizing.cellWidth,sizing.cellHeight))
+            remove=label("✕  Remove from Home",13f).apply {background=glass(0xe05b3a3a,0xe0331c1c,12)}
+            stage.addView(remove,FrameLayout.LayoutParams(dp(210),dp(34),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        }
+        override fun move(x:Float,y:Float,overDock:Boolean){
+            show()
+            val at=IntArray(2);stage.getLocationOnScreen(at)
+            // The dragged icon floats a little above the finger.
+            val px=x-at[0];val py=y-at[1]-sizing.iconSize*.35f
+            val inside=!overDock && y-at[1]<stage.height
+            removing=inside && py<dp(38)
+            remove?.alpha=if(removing)1f else .7f
+            remove?.scaleX=if(removing)1.08f else 1f;remove?.scaleY=remove?.scaleX ?: 1f
+            val side=if(!inside || removing)0 else if(px<dp(22))-1 else if(px>stage.width-dp(22))1 else 0
+            if(side!=edge){edge=side;stage.removeCallbacks(flip);if(side!=0)stage.postDelayed(flip,600)}
+            if(inside && !removing){
+                val column=(px/sizing.cellWidth).toInt().coerceIn(0,sizing.columns-1)
+                val line=(py/sizing.cellHeight).toInt().coerceIn(0,sizing.rows-1)
+                destination=grid.page*sizing.capacity+line*sizing.columns+column
+                cell?.apply {visibility=View.VISIBLE;translationX=(column*sizing.cellWidth).toFloat();translationY=(line*sizing.cellHeight).toFloat()}
+            }else{destination=null;cell?.visibility=View.INVISIBLE}
+        }
+        override fun drop(x:Float,y:Float){
+            val slots=grid.slots(apps.map {it.id})
+            if(removing)grid.choose(GridSlots.remove(slots,id))
+            else destination?.let {if(slots.getOrNull(from)==id)grid.arrange(GridSlots.move(slots,from,it))}
+        }
+        override fun end(){
+            stage.removeCallbacks(flip)
+            cell?.let(stage::removeView);remove?.let(stage::removeView)
+            val shown=cell!=null;cell=null;remove=null
+            gridDragging=null
+            if(shown && !isDestroyed)renderCards()
+        }
     }
     private fun renderCards(previous:List<RootCard> = emptyList()) {
             zoom.clear();expansion=0f;dock.alpha=1f
@@ -1117,8 +1225,10 @@ class HomeActivity : Activity() {
     }
 
     private var motion:android.animation.ValueAnimator?=null
+    /** A page turn still animating: its final offset and how to commit it. */
+    private var turn:Pair<Float,()->Unit>?=null
     private fun stopMotion() {
-        motion?.apply { removeAllListeners(); cancel() }; motion=null;closing=false
+        motion?.apply { removeAllListeners(); cancel() }; motion=null;closing=false;turn=null
     }
     private fun glide(from:Float,to:Float,frame:(Float)->Unit,millis:Long?=null,done:()->Unit={}) {
         stopMotion()
@@ -1175,17 +1285,21 @@ class HomeActivity : Activity() {
     private fun move(delta:Int){
         if(gridHome && !drawer){
             val next=(grid.page+delta).coerceIn(0,grid.lastPage)
-            glide(shift,((grid.page-next)*stage.width).toFloat(),{offset(it,false)}){
-                grid.page=next;renderCards()
-            };return
+            turnPage(((grid.page-next)*stage.width).toFloat(),false){grid.page=next;renderCards()}
+            return
         }
         val grid=drawer
         val current=if(grid) page else card
         val next=(current+delta).coerceIn(0,if(grid) maxPage else max(0,cardCount-1))
         if(abs(next-current)>1){ page=next; renderPages(); return }
-        glide(shift,((current-next)*stride(grid)).toFloat(),{offset(it,grid)}) {
+        turnPage(((current-next)*stride(grid)).toFloat(),grid) {
             if(grid){ page=next; renderPages() } else { card=next; renderCards() }
         }
+    }
+    private fun turnPage(target:Float,grid:Boolean,commit:()->Unit){
+        glide(shift,target,{offset(it,grid)}){turn=null;commit()}
+        // Without animations the glide has already finished.
+        if(motion?.isRunning==true)turn=target to commit
     }
     private var closing=false
     private fun dismiss(){
@@ -1265,7 +1379,13 @@ class HomeActivity : Activity() {
             drag=Drag.WAIT; x0=x; y0=y
             if(tracking){
                 entering=false
-                if(motion!=null && dragBefore==Drag.PAGE && !pendingTask){
+                val unfinished=turn
+                if(motion!=null && unfinished!=null && !pendingTask){
+                    // Count this page now so quick swipes keep advancing, and
+                    // carry the rest of its movement into the new touch.
+                    val rest=shift-unfinished.first
+                    stopMotion();unfinished.second();offset(rest,drawer);x0-=rest
+                }else if(motion!=null && dragBefore==Drag.PAGE && !pendingTask){
                     stopMotion();x0-=shift
                 }else motion?.end()
                 val panel=deck.findViewWithTag<View>(card)
@@ -1281,6 +1401,11 @@ class HomeActivity : Activity() {
         val dx=x-x0; val dy=y-y0
         if(event.actionMasked==MotionEvent.ACTION_MOVE){
             if(drag==Drag.WAIT && max(abs(dx),abs(dy))>ViewConfiguration.get(this).scaledTouchSlop){
+                // The continuous list scrolls itself; only a pull down from its top closes it.
+                if(drawer && continuous && !fromDock && !(dy>abs(dx) && pages.getChildAt(0)?.canScrollVertically(-1)!=true)){
+                    tracking=false;velocity?.recycle();velocity=null
+                    return super.dispatchTouchEvent(event)
+                }
                 val cancel=MotionEvent.obtain(event); cancel.action=MotionEvent.ACTION_CANCEL; super.dispatchTouchEvent(cancel); cancel.recycle()
                 lastTap=-1000L
                 drag=if(onCard && dy>abs(dx) && enabled(Shortcut.EXPAND)) Drag.EXPAND else dragFor(fromDock,onCard,dx,dy)

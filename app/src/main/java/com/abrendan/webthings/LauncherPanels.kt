@@ -176,7 +176,7 @@ internal class LauncherPanels(private val host:Activity,private val screen:Frame
                 }
                 line.addView(value,wrap,wrap)
                 line.action { item.select(); val next=when(value.text.toString()){
-                    "Classic"->"Stacked"; "Stacked"->"Classic"; "Enabled"->"Disabled"; "Disabled"->"Enabled"; else->null }
+                    "Classic"->"Stacked"; "Stacked"->"Classic"; "Continuous"->"Pages"; "Pages"->"Continuous"; "Enabled"->"Disabled"; "Disabled"->"Enabled"; else->null }
                     if(next!=null) value.text=next
                 }
                 group.addView(line,fill,wrap)

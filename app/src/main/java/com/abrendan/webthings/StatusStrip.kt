@@ -40,7 +40,9 @@ internal class StatusStrip(context:Context): View(context) {
         network.unregisterNetworkCallback(monitor); context.unregisterReceiver(receiver); super.onDetachedFromWindow()
     }
     override fun onDraw(c:Canvas){
-        c.scale(width/56f,height/28f)
+        // One scale for both axes, so icons keep their shape on every bar height.
+        val scale=minOf(width/56f,height/28f)
+        c.translate(width-56f*scale,(height-28f*scale)/2);c.scale(scale,scale)
         paint.color=Color.WHITE; paint.style=Paint.Style.STROKE; paint.strokeWidth=1.6f
         c.drawRoundRect(37f,7f,46f,22f,1.5f,1.5f,paint); c.drawLine(40f,5f,43f,5f,paint)
         if(wifi){

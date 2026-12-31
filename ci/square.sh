@@ -208,3 +208,91 @@ for shape in 1600x1440 720x1440 1440x1800 720x720; do
   fi
   echo "Home shortcut verified at $shape"
 done
+
+# Free placement: any cell, another page, and the Remove strip.
+adb shell wm size 720x720
+sleep 3
+shots=shots; mkdir -p "$shots"
+shot() { sleep 1; adb exec-out screencap -p > "$shots/$1.png"; }
+saved() { adb shell run-as com.abrendan.webthings cat shared_prefs/home.xml | grep -F "name=\"$1\""; }
+screen
+read -r x y <<< "$(locate 'Clock')"
+adb shell input draganddrop "$x" "$y" 450 "$y" 1500
+sleep 1
+saved gridApps | grep -E '>-\|-\|com\.[^|]*clock[^|]*<'
+echo 'Icon moved to a free cell'
+screen
+read -r x y <<< "$(locate 'Clock')"
+((x > 360 && x < 540))
+adb shell input motionevent DOWN "$x" "$y"
+sleep 1
+adb shell input motionevent MOVE 560 "$y"
+adb shell input motionevent MOVE 712 "$y"
+sleep 2
+adb shell input motionevent MOVE 270 "$y"
+shot grid-drag
+adb shell input motionevent UP 270 "$y"
+sleep 1
+saved gridApps | grep -E '>(-\|){8,}com\.[^|]*clock'
+echo 'Icon moved to a new page'
+screen
+read -r x y <<< "$(locate 'Clock')"
+adb shell input draganddrop "$x" "$y" 360 90 1500
+sleep 1
+screen
+locate 'Choose home apps'
+echo 'Icon removed from Home'
+# The default app list scrolls continuously and closes only from its top.
+tap 'webThings ▾'
+tap 'Settings'
+tap 'Home screen'
+tap 'Done'
+shot home-square
+adb shell wm size 540x540
+sleep 3
+tap 'Toggle launcher'
+shot list-top
+screen
+cp /tmp/screen.xml /tmp/list-top.xml
+adb shell input swipe 270 330 270 130 200
+adb shell input swipe 270 330 270 130 200
+sleep 2
+shot list-scrolled
+screen
+locate 'Launcher ▾'
+if cmp -s /tmp/screen.xml /tmp/list-top.xml; then exit 1; fi
+adb shell input swipe 270 200 270 300 300
+sleep 1
+screen
+locate 'Launcher ▾'
+for n in 1 2 3 4 5 6; do adb shell input swipe 270 150 270 350 80; done
+sleep 1
+screen
+locate 'webThings ▾'
+echo 'Continuous list verified'
+# Three swipes during a slowed page animation must advance three pages.
+tap 'webThings ▾'
+tap 'Settings'
+tap 'App list'
+tap 'Done'
+tap 'Toggle launcher'
+screen
+grep -Fq 'text="┃ │ │ │' /tmp/screen.xml
+adb shell settings put global animator_duration_scale 10
+sleep 1
+adb shell 'input swipe 450 250 90 250 60; input swipe 450 250 90 250 60; input swipe 450 250 90 250 60'
+sleep 5
+adb shell settings put global animator_duration_scale 0
+screen
+grep -E 'text="│ │ │ ┃|text="4 / ' /tmp/screen.xml
+echo 'Rapid paging verified'
+adb shell input keyevent BACK
+# Status icons keep their shape on every bar height.
+for shape in "1080x2400 420" "1600x2560 320" "720x720 320"; do
+  set -- $shape
+  adb shell wm size "$1"
+  adb shell wm density "$2"
+  sleep 4
+  adb shell am start -W -n com.abrendan.webthings/.HomeActivity
+  shot "status-$1"
+done

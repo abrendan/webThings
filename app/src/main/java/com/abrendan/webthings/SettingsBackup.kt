@@ -12,7 +12,7 @@ import java.util.zip.*
  * enabled privilege modes, connection consent, history or task snapshots. */
 internal class SettingsBackup(private val context:Context) {
     private val prefs=context.getSharedPreferences("home",0)
-    private val common=setOf("androidStatusBar","homeGrid","groups","typeSearch","stacked","flowers","glassworks","EXPAND","OVERVIEW")
+    private val common=setOf("androidStatusBar","homeGrid","gridAuto","pagedDrawer","groups","typeSearch","stacked","flowers","glassworks","EXPAND","OVERVIEW")
     private val optional=setOf("HINT","RAISE","HOME","WAVE","SWITCH","nativeRecents","directPull")
     private val strings=setOf("gridApps","gridColumns","background","style","styleName","slot0","slot1","slot2","slot3")
     private val wallpaper=AtomicFile(File(context.filesDir,"wallpaper.jpg"))
@@ -26,7 +26,7 @@ internal class SettingsBackup(private val context:Context) {
         if(key in common || key in optional){require(value is Boolean);return}
         require(value is String)
         if(key=="gridApps"){
-            require(value.isEmpty() || value.split('|').all {it.length in 3..600 && ComponentName.unflattenFromString(it)!=null})
+            require(value.isEmpty() || value.split('|').all {it=="-" || (it.length in 3..600 && ComponentName.unflattenFromString(it)!=null)})
             return
         }
         require(value.length<=600)
