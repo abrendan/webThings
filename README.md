@@ -32,7 +32,9 @@ In Normal mode a card shows the app's icon. With root access, cards show Android
 
 ## Home screen
 
-Prefer shortcuts instead of cards? In Normal mode, tap **Settings → Home screen** to switch to **App grid**. Pick **Choose home apps** to select your shortcuts, or hold an app in the drawer to add it to Home. **Grid columns** adjusts the spacing. Swipe sideways for more pages. Switching to Root or Root+ brings cards back without erasing the grid.
+Prefer shortcuts instead of cards? In Normal mode, tap **Settings → Home screen** to switch to **App grid**. Pick **Choose home apps** to select your shortcuts, or hold an app in the launcher and release to add it to Home. **Grid columns** adjusts the spacing. Swipe sideways for more pages.
+
+Hold and drag an icon to move it to any grid cell, leaving gaps if you like. Drop it on another icon to swap them, drag to the screen edge for another page, or drag to the top to remove it from Home. Switching to Root or Root+ brings cards back without erasing the grid.
 
 <div align="center">
 <img src="docs/screenshots/grid.png" width="300" alt="App grid on the home screen">
@@ -43,6 +45,7 @@ webThings draws its own webOS-style status bar. Swipe down once from the top for
 ## Launcher and dock
 
 - **Swipe up** on the dock or wallpaper, or tap the arrow, to open your apps.
+- **Scroll** through your apps in one continuous list. Swipe down from the top to close it, or switch to pages under **Settings → App list**.
 - **Drag an app** onto the dock to pin it. Drag dock icons to swap them.
 - **Hold a dock icon** and release to remove it. You can restore the default dock in Settings.
 - **Hold an app** and release to change its icon.
