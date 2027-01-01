@@ -248,6 +248,33 @@ tap 'Settings'
 tap 'Home screen'
 tap 'Done'
 shot home-square
+# Check the drawer against the emulator's built-in Clock without opening an app.
+tap 'Toggle launcher'
+tap 'Downloaded'
+screen
+if grep -Fq 'text="Clock"' /tmp/screen.xml; then exit 1; fi
+tap 'System'
+screen
+locate 'Clock'
+shot system-apps
+tap 'Filter apps'
+sleep 2
+adb shell input text clock
+sleep 1
+adb shell input keyevent BACK
+screen
+locate 'Clock'
+if grep -Fq 'text="Camera"' /tmp/screen.xml; then exit 1; fi
+shot filtered
+tap 'Clear search'
+screen
+locate 'Camera'
+tap 'Drawer settings'
+screen
+locate 'Settings'
+tap 'Done'
+tap 'Close launcher'
+echo 'Drawer categories, search, clear and settings verified'
 adb shell wm size 540x540
 sleep 3
 tap 'Toggle launcher'
@@ -265,7 +292,7 @@ adb shell input swipe 270 200 270 300 300
 sleep 1
 screen
 locate 'Launcher ▾'
-for n in 1 2 3 4 5 6; do adb shell input swipe 270 150 270 350 80; done
+for n in 1 2 3 4 5 6; do adb shell input swipe 270 180 270 375 80; done
 sleep 1
 screen
 locate 'webThings ▾'

@@ -40,6 +40,9 @@ class HomeActivity : Activity() {
     internal lateinit var stage: FrameLayout
     private lateinit var deck: FrameLayout
     private lateinit var tray: FrameLayout
+    private lateinit var shelf:AppShelf
+    private val shelfHeight get()=dp(40)
+    private val drawerArea get()=max(1,stage.height-dp(20)-shelfHeight)
     private lateinit var pages: FrameLayout
     private lateinit var menu: TextView
     private lateinit var dockDrag:DockDrag
@@ -147,7 +150,14 @@ class HomeActivity : Activity() {
             })
             setOnEditorActionListener { _,_,_ -> filtered().firstOrNull()?.let { launch(it) }; true }
         }
-        body.addView(search,match,dp(42))
+        val searchRow=row().apply {
+            setBackgroundColor(0xff17222a.toInt());visibility=View.GONE
+            addView(search,LinearLayout.LayoutParams(0,match,1f))
+            addView(label("×",24f).apply {
+                contentDescription="Clear search";tap {if(search.length()>0)search.text.clear() else show(true)}
+            },dp(48),match)
+        }
+        body.addView(searchRow,match,dp(42))
         stage = FrameLayout(this).apply { addOnLayoutChangeListener { _,l,t,r,b,ol,ot,or,ob -> if (r-l!=or-ol || b-t!=ob-ot) render() } }
         body.addView(stage,LinearLayout.LayoutParams(match,0,1f))
         deck=FrameLayout(this); stage.addView(deck,match,match)
@@ -163,7 +173,11 @@ class HomeActivity : Activity() {
             background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xd2adb9ba.toInt(),0xc07e8482.toInt(),0xce373b40.toInt()))
         }
         stage.addView(tray,match,match)
-        pages=FrameLayout(this); tray.addView(pages,FrameLayout.LayoutParams(match,match).apply { bottomMargin=dp(20) })
+        shelf=AppShelf(this,::toggleSearch,::settingsPage){
+            stopMotion();page=0;prepared=false;listKey=null;renderPages()
+        }
+        tray.addView(shelf,FrameLayout.LayoutParams(match,shelfHeight))
+        pages=FrameLayout(this); tray.addView(pages,FrameLayout.LayoutParams(match,match).apply { topMargin=shelfHeight;bottomMargin=dp(20) })
         counter = label("",11f).apply { setPadding(0,0,dp(14),0); tap { move(if(page==maxPage) -page else 1) } }
         tray.addView(counter,FrameLayout.LayoutParams(wrap,dp(22),Gravity.BOTTOM or Gravity.END))
         dock = row().apply {
@@ -773,9 +787,15 @@ class HomeActivity : Activity() {
         }
         if(items.isNotEmpty()) panels.allCards(items)
     }
+    private fun beginSearch(){
+        show(true)
+        dock.visibility=View.GONE
+        (search.parent as View).visibility=View.VISIBLE
+        search.visibility=View.VISIBLE;search.requestFocus()
+    }
     private fun toggleSearch() {
         if(search.visibility==View.VISIBLE) { show(true); return }
-        show(true); dock.visibility=View.GONE; search.visibility=View.VISIBLE; search.requestFocus()
+        beginSearch()
         search.post { getSystemService(InputMethodManager::class.java).showSoftInput(search,0) }
     }
     private fun show(all: Boolean) {
@@ -784,7 +804,8 @@ class HomeActivity : Activity() {
         drawer=all; page=0
         if(search.visibility==View.VISIBLE) {
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(search.windowToken,0)
-            dock.visibility=View.VISIBLE; search.visibility=View.GONE; search.text.clear()
+            dock.visibility=View.VISIBLE; search.visibility=View.GONE
+            (search.parent as View).visibility=View.GONE;search.text.clear()
         }
         menu.text=if(all) "Launcher ▾" else "webThings ▾"
         menu.background=glass(0xff424446,0xff080809,10)
@@ -923,7 +944,7 @@ class HomeActivity : Activity() {
             prefs.getBoolean("typeSearch",true) && !panels.visible && !search.isShown && !locked){
             val code=event.unicodeChar
             if(code>0 && Character.isValidCodePoint(code) && !Character.isISOControl(code) && !Character.isWhitespace(code)){
-                show(true); dock.visibility=View.GONE; search.visibility=View.VISIBLE; search.requestFocus()
+                beginSearch()
                 search.setText(String(Character.toChars(code))); search.setSelection(search.length())
                 return true
             }
@@ -991,7 +1012,20 @@ class HomeActivity : Activity() {
             dock.addView(frame,LinearLayout.LayoutParams(0,match,1f))
         }
     }
-    private fun filtered() = apps.filter { it.label.contains(search.text.toString().trim(),ignoreCase=true) }
+    private fun filtered():List<Entry> {
+        val term=search.text.toString().trim()
+        val builtIn=android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+        return apps.filter {entry->
+            shelf.group.includes(entry.info.activityInfo.applicationInfo.flags and builtIn != 0) &&
+                entry.label.contains(term,ignoreCase=true)
+        }
+    }
+    private fun emptyMessage()=when {
+        !loaded->"Loading apps…"
+        search.text.isNotBlank()->"No matching apps"
+        shelf.group==AppGroup.INSTALLED->"No downloaded apps"
+        else->"No apps here"
+    }
     private fun render() {
         if(stage.width<=0 || stage.height<=0) return
         stopMotion()
@@ -1009,13 +1043,13 @@ class HomeActivity : Activity() {
             if(continuous){renderList();return}
             listKey=null
             pages.removeAllViews()
-            val sizing=Layout(stage.width,max(1,stage.height-dp(20)),density,tablet)
+            val sizing=Layout(stage.width,drawerArea,density,tablet)
             val results=filtered()
             maxPage=max(0,(results.size-1)/sizing.capacity); page=page.coerceIn(0,maxPage)
             pages.tag=page
             counter.text=if(maxPage<6) (0..maxPage).joinToString(" ") { if(it==page) "┃" else "│" } else "${page+1} / ${maxPage+1}"
             if(results.isEmpty()) {
-                pages.addView(label(if(loaded) "No matching apps" else "Loading apps…"),match,match); return
+                pages.addView(label(emptyMessage()),match,match); return
             }
             for(index in max(0,page-1)..min(maxPage,page+1)) {
             val grid=GridLayout(this).apply { columnCount=sizing.columns; rowCount=sizing.rows }
@@ -1030,18 +1064,18 @@ class HomeActivity : Activity() {
     }
     /** One vertically scrolling list. Kept while unchanged, since it holds every app. */
     private fun renderList(){
-        val sizing=Layout(stage.width,max(1,stage.height-dp(20)),density,tablet)
+        val sizing=Layout(stage.width,drawerArea,density,tablet)
         val results=filtered()
         val query=search.text.toString().trim()
         maxPage=0;page=0;pages.tag=0
-        val key=listOf(results.map {Triple(it.id,it.label,it.info.activityInfo.applicationInfo.sourceDir)},sizing.width,sizing.height,style,pack!=null,loaded)
+        val key=listOf(shelf.group,query,results.map {Triple(it.id,it.label,it.info.activityInfo.applicationInfo.sourceDir)},sizing.width,sizing.height,style,pack!=null,loaded)
         if(key==listKey && pages.getChildAt(0)!=null)return
         listKey=key
         val kept=if(query==listQuery)(pages.getChildAt(0) as? ScrollView)?.scrollY ?: 0 else 0
         listQuery=query
         pages.removeAllViews()
         if(results.isEmpty()){
-            pages.addView(label(if(loaded) "No matching apps" else "Loading apps…"),match,match);return
+            pages.addView(label(emptyMessage()),match,match);return
         }
         val list=GridLayout(this).apply {columnCount=sizing.columns}
         val waiting=ArrayDeque<Pair<ImageView,Entry>>()
@@ -1250,10 +1284,13 @@ class HomeActivity : Activity() {
         tray.alpha=.48f+.52f*value
         wall.scaleX=1f+.035f*value;wall.scaleY=wall.scaleX
         quickSearch.alpha=1f-value
-        deck.scaleX=1-.16f*value; deck.scaleY=deck.scaleX; deck.alpha=1-.65f*value
+        deck.scaleX=1-.16f*value; deck.scaleY=deck.scaleX; deck.alpha=1-value
     }
     private fun settleTray(open:Boolean){
         drawer=open
+        if(!open && shelf.group!=AppGroup.ALL){
+            shelf.select(AppGroup.ALL);prepared=false;listKey=null
+        }
         menu.text=if(open) "Launcher ▾" else "webThings ▾"
         menu.background=glass(0xff424446,0xff080809,10)
         glide(progress,if(open) 1f else 0f,::reveal)
@@ -1374,7 +1411,7 @@ class HomeActivity : Activity() {
             val pos=IntArray(2); stage.getLocationOnScreen(pos)
             val dockPos=IntArray(2); dock.getLocationOnScreen(dockPos)
             fromDock=dock.isShown && y>=dockPos[1] && y<dockPos[1]+dock.height
-            tracking=fromDock || (y>=pos[1] && y<pos[1]+stage.height)
+            tracking=fromDock || (y>=pos[1]+(if(drawer)shelfHeight else 0) && y<pos[1]+stage.height)
             val dragBefore=drag
             drag=Drag.WAIT; x0=x; y0=y
             if(tracking){

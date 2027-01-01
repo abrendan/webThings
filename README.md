@@ -45,6 +45,7 @@ webThings draws its own webOS-style status bar. Swipe down once from the top for
 ## Launcher and dock
 
 - **Swipe up** on the dock or wallpaper, or tap the arrow, to open your apps.
+- **Filter apps** with All, Downloaded or System. Tap the magnifying glass to search that group, or the gear for launcher settings. Closing the drawer resets the group to All.
 - **Scroll** through your apps in one continuous list. Swipe down from the top to close it, or switch to pages under **Settings → App list**.
 - **Drag an app** onto the dock to pin it. Drag dock icons to swap them.
 - **Hold a dock icon** and release to remove it. You can restore the default dock in Settings.
